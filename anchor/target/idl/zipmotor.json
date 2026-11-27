@@ -1,0 +1,449 @@
+{
+  "address": "EhHkkSYS98A8oY1tpFJh3B9g6cG1JbJkD3hLdod7qNxq",
+  "metadata": {
+    "name": "zipmotor",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Created with Anchor"
+  },
+  "instructions": [
+    {
+      "name": "create_lease",
+      "discriminator": [
+        158,
+        42,
+        229,
+        17,
+        202,
+        87,
+        68,
+        148
+      ],
+      "accounts": [
+        {
+          "name": "financier",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "rider"
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "lease",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  101,
+                  97,
+                  115,
+                  101
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "vin_hash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "rider_record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  105,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "rider"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "vin_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "price",
+          "type": "u64"
+        },
+        {
+          "name": "installment",
+          "type": "u64"
+        },
+        {
+          "name": "period_secs",
+          "type": "i64"
+        },
+        {
+          "name": "grace_secs",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "mark_default",
+      "discriminator": [
+        182,
+        231,
+        123,
+        132,
+        66,
+        208,
+        137,
+        139
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "docs": [
+            "Anyone may call this once the lease is past its grace window."
+          ],
+          "signer": true
+        },
+        {
+          "name": "lease",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  101,
+                  97,
+                  115,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lease.vin_hash",
+                "account": "Lease"
+              }
+            ]
+          }
+        },
+        {
+          "name": "rider_record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  105,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lease.rider",
+                "account": "Lease"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "pay_installment",
+      "discriminator": [
+        214,
+        118,
+        104,
+        215,
+        242,
+        93,
+        33,
+        60
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "docs": [
+            "Usually the rider; anyone (e.g. family) may pay on their behalf."
+          ],
+          "signer": true
+        },
+        {
+          "name": "lease",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  101,
+                  97,
+                  115,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lease.vin_hash",
+                "account": "Lease"
+              }
+            ]
+          }
+        },
+        {
+          "name": "rider_record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  105,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lease.rider",
+                "account": "Lease"
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "payer_token",
+          "writable": true
+        },
+        {
+          "name": "financier_token",
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Lease",
+      "discriminator": [
+        14,
+        103,
+        218,
+        61,
+        248,
+        234,
+        105,
+        84
+      ]
+    },
+    {
+      "name": "RiderRecord",
+      "discriminator": [
+        19,
+        64,
+        136,
+        122,
+        196,
+        168,
+        115,
+        131
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "InvalidTerms",
+      "msg": "Lease terms are invalid"
+    },
+    {
+      "code": 6001,
+      "name": "AlreadyCompleted",
+      "msg": "Lease is already completed"
+    },
+    {
+      "code": 6002,
+      "name": "NotPastDue",
+      "msg": "Lease is not past due yet"
+    },
+    {
+      "code": 6003,
+      "name": "NotActive",
+      "msg": "Lease is not active"
+    }
+  ],
+  "types": [
+    {
+      "name": "Lease",
+      "docs": [
+        "One lease per bike. The PDA is seeded by the VIN hash, so a second",
+        "financier cannot open a lease on the same bike: `init` fails."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "vin_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "financier",
+            "type": "pubkey"
+          },
+          {
+            "name": "rider",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "price",
+            "type": "u64"
+          },
+          {
+            "name": "installment",
+            "type": "u64"
+          },
+          {
+            "name": "period_secs",
+            "type": "i64"
+          },
+          {
+            "name": "grace_secs",
+            "type": "i64"
+          },
+          {
+            "name": "paid",
+            "type": "u64"
+          },
+          {
+            "name": "next_due_ts",
+            "type": "i64"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "LeaseStatus"
+              }
+            }
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "LeaseStatus",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Active"
+          },
+          {
+            "name": "Defaulted"
+          },
+          {
+            "name": "Completed"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RiderRecord",
+      "docs": [
+        "Portable repayment history, readable by any financier."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "rider",
+            "type": "pubkey"
+          },
+          {
+            "name": "leases_completed",
+            "type": "u32"
+          },
+          {
+            "name": "on_time",
+            "type": "u32"
+          },
+          {
+            "name": "late",
+            "type": "u32"
+          },
+          {
+            "name": "defaults",
+            "type": "u32"
+          },
+          {
+            "name": "total_paid",
+            "type": "u64"
+          }
+        ]
+      }
+    }
+  ],
+  "constants": [
+    {
+      "name": "LEASE_SEED",
+      "type": "bytes",
+      "value": "[108, 101, 97, 115, 101]"
+    },
+    {
+      "name": "RIDER_SEED",
+      "type": "bytes",
+      "value": "[114, 105, 100, 101, 114]"
+    }
+  ]
+}

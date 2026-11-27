@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "scheme": "zipmotor",
+    "userInterfaceStyle": "automatic",
+    "orientation": "default",
+    "web": {
+      "output": "static"
+    },
+    "name": "zipmotor",
+    "slug": "zipmotor",
+    "android": {
+      "package": "com.zipmotor.app"
+    },
+    "plugins": [
+      [
+        "expo-dev-client",
+        {
+          "showMenuAtLaunch": false,
+          "skipOnboarding": true
+        }
+      ],
+      "expo-router"
+    ],
+    "version": "1.0.0"
+  }
+}

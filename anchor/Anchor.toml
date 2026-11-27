@@ -1,0 +1,19 @@
+[toolchain]
+solana_version = "3.1.10"
+package_manager = "pnpm"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+zipmotor = "EhHkkSYS98A8oY1tpFJh3B9g6cG1JbJkD3hLdod7qNxq"
+
+[provider]
+cluster = "localnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "npx vitest run --testTimeout=60000"
+
+[hooks]
