@@ -5,20 +5,23 @@ import { join } from 'node:path'
 import {
   appendTransactionMessageInstruction,
   assertIsTransactionWithBlockhashLifetime,
+  createDefaultRpcTransport,
   createKeyPairSignerFromBytes,
-  createSolanaRpc,
-  createSolanaRpcSubscriptions,
+  createSolanaRpcFromTransport,
   createTransactionMessage,
   generateKeyPairSigner,
+  getBase64EncodedWireTransaction,
   getSignatureFromTransaction,
+  isSolanaError,
   pipe,
-  sendAndConfirmTransactionFactory,
   setTransactionMessageFeePayerSigner,
   setTransactionMessageLifetimeUsingBlockhash,
   signTransactionMessageWithSigners,
+  SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR,
   type Address,
   type Instruction,
   type KeyPairSigner,
+  type RpcTransport,
 } from '@solana/kit'
 import { expect, it } from 'vitest'
 import {
@@ -47,15 +50,23 @@ import {
 // Needs the Solana CLI wallet (funds the demo keys) and spl-token on PATH.
 const rpcUrl = process.env.ANCHOR_PROVIDER_URL ?? 'https://api.devnet.solana.com'
 const keysDir = process.env.DEMO_KEYS_DIR ?? join(tmpdir(), 'zipmotor-demo-keys') // never inside the repo
-const rpc = createSolanaRpc(rpcUrl)
-// solana-test-validator serves websockets on rpc port + 1.
-const rpcSubscriptions = createSolanaRpcSubscriptions(
-  rpcUrl.replace('https', 'wss').replace('http', 'ws').replace(':8899', ':8900'),
-)
+const http = createDefaultRpcTransport({ url: rpcUrl })
+// The public devnet RPC answers 429 in bursts. Back off and retry.
+const retrying = (async (req) => {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await http(req)
+    } catch (e) {
+      const limited = isSolanaError(e, SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR) && e.context.statusCode === 429
+      if (!limited || attempt >= 6) throw e
+      await new Promise((r) => setTimeout(r, 500 * 2 ** attempt))
+    }
+  }
+}) as RpcTransport
+const rpc = createSolanaRpcFromTransport(retrying)
 const explorerCluster = rpcUrl.includes('devnet')
   ? 'cluster=devnet'
   : `cluster=custom&customUrl=${encodeURIComponent(rpcUrl)}`
-const sendAndConfirm = sendAndConfirmTransactionFactory({ rpc, rpcSubscriptions })
 
 const PERIOD = 20n
 const GRACE = 5n
@@ -87,8 +98,28 @@ async function send(label: string, instruction: Instruction, payer: KeyPairSigne
     ),
   )
   assertIsTransactionWithBlockhashLifetime(tx)
-  await sendAndConfirm(tx, { commitment: 'confirmed', skipPreflight: false })
   const sig = getSignatureFromTransaction(tx)
+  const wire = getBase64EncodedWireTransaction(tx)
+  await rpc.sendTransaction(wire, { encoding: 'base64', preflightCommitment: 'confirmed' }).send()
+  // Confirm over HTTP, not websockets: the public devnet websocket can drop silently and hang forever.
+  for (;;) {
+    const {
+      value: [status],
+    } = await rpc.getSignatureStatuses([sig]).send()
+    if (status?.err)
+      throw new Error(
+        `${label} failed: ${JSON.stringify(status.err, (_, x) => (typeof x === 'bigint' ? x.toString() : x))}`,
+      )
+    if (status?.confirmationStatus === 'confirmed' || status?.confirmationStatus === 'finalized') break
+    if ((await rpc.getBlockHeight().send()) > tx.lifetimeConstraint.lastValidBlockHeight)
+      throw new Error(`${label} expired`)
+    // Rebroadcast in case the first send was dropped; same signature, so it cannot land twice.
+    await rpc
+      .sendTransaction(wire, { encoding: 'base64', skipPreflight: true })
+      .send()
+      .catch(() => {})
+    await new Promise((r) => setTimeout(r, 1000))
+  }
   sigs.push([label, sig])
   console.log(`[tx] ${label}: https://explorer.solana.com/tx/${sig}?${explorerCluster}`)
   return sig

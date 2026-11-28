@@ -5,7 +5,7 @@ Lease-to-own motorcycle financing on Solana. Each bike's lease is an account see
 Built for the Dev3pack hackathon.
 
 - Program ID: `EhHkkSYS98A8oY1tpFJh3B9g6cG1JbJkD3hLdod7qNxq`
-- Devnet: devnet still runs the previous build (no title token, no registry). This version gets there once the upgrade is run and `init_config` is called. Until then, devnet does not match this README (see [Status](#status)).
+- Devnet: this version is deployed and its config is initialized (2026-11-28). The full demo has run against it (see [Status](#status)).
 - Security and trust model, including three AI security reviews: [docs/security-and-trust-model.md](docs/security-and-trust-model.md)
 - Business model: [docs/business-model.md](docs/business-model.md)
 - Demo: [anchor/scripts/DEMO.md](anchor/scripts/DEMO.md), video script in [docs/demo-video-script.md](docs/demo-video-script.md)
@@ -278,8 +278,8 @@ npm run dev          # Metro for an existing dev client
 | Integration tests (`npm run test:local`)                                              | `config.test.ts` 12 passed, then the other suites 28 passed, on the last maintainer run.                                                                                              |
 | App unit tests (`npx vitest run src`)                                                 | 22 passed on the last maintainer run.                                                                                                                                                 |
 | Security review                                                                       | Three AI review rounds by a fresh agent with no prior context. Not a professional audit. See [docs/security-and-trust-model.md](docs/security-and-trust-model.md#independent-review). |
-| Devnet deployment of this version                                                     | Pending. Devnet still runs the previous build until the upgrade is run and the config is initialized.                                                                                 |
-| `npm run demo:devnet` against this version                                            | Pending the devnet upgrade.                                                                                                                                                           |
+| Devnet deployment of this version                                                     | Deployed 2026-11-28 (slot 527193667). Config initialized with `10 0 520 86400`; admin is the upgrade authority. On-chain IDL published.                                               |
+| `npm run demo:devnet` against this version                                            | Passed 2026-11-28: 21 transactions in 130 s (payoff and claim, default and cure, repossession, cancelled offer). Signatures in `web/devnet-run.json`.                                 |
 | Mobile app on a device                                                                | Never run on a device or emulator.                                                                                                                                                    |
 | App error messages parsed from wallet simulation logs                                 | Unverified against real wallet output (`src/utils/format-error.ts`).                                                                                                                  |
 | iOS                                                                                   | Not supported (Mobile Wallet Adapter flow is Android).                                                                                                                                |

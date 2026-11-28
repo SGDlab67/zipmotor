@@ -11,7 +11,7 @@ The CLI wallet must be the program's upgrade authority: it creates the config on
 ## Before recording (once)
 
 ```bash
-cd /Users/stebit/Github/zipmotor/zipmotor
+cd zipmotor  # repo root
 solana address                  # the funding wallet
 solana balance -u devnet        # want at least 0.5 SOL
 solana airdrop 1 -u devnet      # only if short; the faucet rate-limits, retry later rather than looping
@@ -26,7 +26,7 @@ Needs `solana`, `solana-keygen` and `spl-token` on PATH.
 ## Commands, in order
 
 ```bash
-cd /Users/stebit/Github/zipmotor/zipmotor
+cd zipmotor  # repo root
 npm run demo:devnet
 ```
 
@@ -64,7 +64,7 @@ The test run ends with `1 passed`. Any failed assertion fails the run.
 The same script runs against a local validator, with no devnet SOL:
 
 ```bash
-cd /Users/stebit/Github/zipmotor/zipmotor/anchor && anchor build
+cd anchor && anchor build
 solana-test-validator --reset --quiet --ledger "$(mktemp -d)" \
   --upgradeable-program EhHkkSYS98A8oY1tpFJh3B9g6cG1JbJkD3hLdod7qNxq target/deploy/zipmotor.so "$(solana address)" &
 solana airdrop 100 -u http://127.0.0.1:8899
