@@ -1,4 +1,6 @@
 // Pure helpers, no React Native imports so they can be unit tested in node.
+// Relative import instead of @project/anchor: vitest runs without a config and does not read tsconfig paths.
+import { LeaseStatus, MAX_TERM_SECS, type Config, type Lease } from '../../../anchor/src'
 
 export function parseUnits(value: string, decimals: number): bigint {
   const match = /^(\d+)(?:\.(\d+))?$/.exec(value.trim())
@@ -15,17 +17,94 @@ export function formatUnits(value: bigint, decimals: number): string {
   return frac ? `${whole}.${frac}` : whole
 }
 
-// The program's mark_default rule: strictly after next_due_ts + grace_secs.
+// The program's past-due rule: strictly after next_due_ts + grace_secs.
 export function isPastGrace(nowSecs: number, nextDueTs: bigint, graceSecs: bigint): boolean {
   return BigInt(nowSecs) > nextDueTs + graceSecs
 }
 
-export function formatCountdown(secs: number): string {
+type Schedule = Pick<Lease, 'status' | 'nextDueTs' | 'graceSecs'>
+
+// transitions::apply_default: Active and past due + grace.
+export function canMarkDefault(lease: Schedule, nowSecs: number): boolean {
+  return lease.status === LeaseStatus.Active && isPastGrace(nowSecs, lease.nextDueTs, lease.graceSecs)
+}
+
+// transitions::set_immobilized(true): Defaulted, or Active and past due + grace. Release is always allowed.
+export function canSetImmobilized(lease: Schedule, nowSecs: number): boolean {
+  return lease.status === LeaseStatus.Defaulted || canMarkDefault(lease, nowSecs)
+}
+
+type Closable = Schedule & Pick<Lease, 'periodSecs' | 'immobilized'>
+
+// transitions::check_close: Completed always; Defaulted once unlocked and past due + grace + one more
+// period (the rider's cure window); Active and Offered never. BigInt cannot overflow, so the program's
+// saturating add only differs for a clock past i64::MAX.
+export function canCloseLease(lease: Closable, nowSecs: number): boolean {
+  if (lease.status === LeaseStatus.Completed) return true
+  if (lease.status !== LeaseStatus.Defaulted || lease.immobilized) return false
+  return BigInt(nowSecs) > lease.nextDueTs + lease.graceSecs + lease.periodSecs
+}
+
+// transitions::check_expire: an Offered lease anyone may close once now > offered_at + ttl.
+export function canExpireOffer(lease: Pick<Lease, 'status' | 'offeredAt'>, offerTtlSecs: bigint, nowSecs: number) {
+  return lease.status === LeaseStatus.Offered && BigInt(nowSecs) > lease.offeredAt + offerTtlSecs
+}
+
+// transitions::check_terms, one specific message per rule, or null when create_lease would accept them.
+export function checkTerms(
+  config: Pick<Config, 'minPeriodSecs' | 'minGraceSecs' | 'maxInstallments'>,
+  price: bigint,
+  installment: bigint,
+  periodSecs: bigint,
+  graceSecs: bigint,
+): string | null {
+  const range = (min: bigint) => `${formatDuration(Number(min))} to ${formatDuration(Number(MAX_TERM_SECS))}`
+  if (price <= 0n) return 'Price must be above 0.'
+  if (installment <= 0n) return 'Installment must be above 0.'
+  if (installment > price) return 'Installment cannot be more than the price.'
+  const count = installmentCount(price, installment)
+  if (count > BigInt(config.maxInstallments))
+    return `These terms need ${count} payments; at most ${config.maxInstallments} are allowed. Raise the installment.`
+  if (periodSecs < config.minPeriodSecs || periodSecs > MAX_TERM_SECS)
+    return `Period must be ${range(config.minPeriodSecs)} (${config.minPeriodSecs}s minimum).`
+  if (graceSecs < config.minGraceSecs || graceSecs > MAX_TERM_SECS)
+    return `Grace must be ${range(config.minGraceSecs)} (${config.minGraceSecs}s minimum).`
+  return null
+}
+
+// Why pay_installment would fail on token accounts, naming the missing one and who must act.
+export function paymentAccountsProblem(p: {
+  payerAccount: boolean
+  financierAccount: boolean
+  payerBalance: bigint
+  amount: bigint
+}): string | null {
+  if (!p.payerAccount)
+    return 'Your wallet has no token account for this mint, so it holds none of the token. Receive the token first.'
+  if (!p.financierAccount)
+    return 'The lender has no token account for this mint. The lender must create it before payments can land.'
+  if (p.payerBalance < p.amount) return 'Your token balance is below this installment.'
+  return null
+}
+
+// Payments needed to reach the price; the last one may be smaller.
+export function installmentCount(price: bigint, installment: bigint): bigint {
+  return installment > 0n ? (price + installment - 1n) / installment : 0n
+}
+
+export function formatDuration(secs: number): string {
   const abs = Math.abs(secs)
   const d = Math.floor(abs / 86400)
   const h = Math.floor((abs % 86400) / 3600)
   const m = Math.floor((abs % 3600) / 60)
   const s = abs % 60
-  const text = d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m ${s}s` : `${s}s`
+  if (d) return h ? `${d}d ${h}h` : `${d}d`
+  if (h) return m ? `${h}h ${m}m` : `${h}h`
+  if (m) return s ? `${m}m ${s}s` : `${m}m`
+  return `${s}s`
+}
+
+export function formatCountdown(secs: number): string {
+  const text = formatDuration(secs)
   return secs < 0 ? `${text} overdue` : `in ${text}`
 }

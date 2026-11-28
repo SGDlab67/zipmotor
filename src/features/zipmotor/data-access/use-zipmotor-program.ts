@@ -1,8 +1,14 @@
 import {
   findRiderRecordPda,
+  getAcceptLeaseInstructionAsync,
+  getCancelOfferInstruction,
+  getCloseLeaseInstruction,
   getCreateLeaseInstructionAsync,
+  getDeclineOfferInstruction,
+  getExpireOfferInstructionAsync,
   getMarkDefaultInstruction,
   getPayInstallmentInstruction,
+  getSetImmobilizedInstruction,
   type Lease,
 } from '@project/anchor'
 import {
@@ -27,7 +33,10 @@ import {
   getTimeoutPromise,
   waitForRecentTransactionConfirmationUntilTimeout,
 } from '@solana/transaction-confirmation'
+import { paymentAccountsProblem } from '../lease-utils'
 import { findAta, findLeaseAddress, vinToHash } from './zipmotor-accounts'
+
+type LeaseParams = { lease: Lease; address: Address }
 
 export type CreateLeaseParams = {
   vin: string
@@ -100,10 +109,9 @@ export function useZipmotorProgram() {
   // Refresh even when a mutation fails: the wallet may have submitted the
   // transaction after the app stopped waiting for it.
   const onSettled = () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['lease', chain] }),
-      queryClient.invalidateQueries({ queryKey: ['leases', chain] }),
-    ])
+    Promise.all(
+      ['lease', 'leases', 'credit-report'].map((key) => queryClient.invalidateQueries({ queryKey: [key, chain] })),
+    )
 
   return {
     createLeaseMutation: useMutation({
@@ -125,17 +133,37 @@ export function useZipmotorProgram() {
       onSettled,
     }),
     payMutation: useMutation({
-      mutationFn: async ({ lease, address: leaseAddress }: { lease: Lease; address: Address }) => {
+      mutationFn: async ({ lease, address: leaseAddress }: LeaseParams) => {
+        if (!account) throw new Error('Wallet not connected')
         const tokenProgram = await tokenProgramOf(lease.mint)
         const [riderRecord] = await findRiderRecordPda({ rider: lease.rider })
+        const payerToken = await findAta(account.address, lease.mint, tokenProgram)
+        const financierToken = await findAta(lease.financier, lease.mint, tokenProgram)
+        // Check before opening the wallet. Creating the payer's account here would not help: a new
+        // account holds no tokens, so the transfer would still fail and revert it. The lender's
+        // account is theirs to create.
+        const { value } = await client.rpc
+          .getMultipleAccounts([payerToken, financierToken], { encoding: 'base64' })
+          .send()
+        const balance = value[0]
+          ? BigInt((await client.rpc.getTokenAccountBalance(payerToken).send()).value.amount)
+          : 0n
+        const remaining = lease.price - lease.paid
+        const problem = paymentAccountsProblem({
+          payerAccount: !!value[0],
+          financierAccount: !!value[1],
+          payerBalance: balance,
+          amount: lease.installment < remaining ? lease.installment : remaining,
+        })
+        if (problem) throw new Error(problem)
         return sendInstruction(async (payer) =>
           getPayInstallmentInstruction({
             payer,
             lease: leaseAddress,
             riderRecord,
             mint: lease.mint,
-            payerToken: await findAta(payer.address, lease.mint, tokenProgram),
-            financierToken: await findAta(lease.financier, lease.mint, tokenProgram),
+            payerToken,
+            financierToken,
             tokenProgram,
           }),
         )
@@ -143,12 +171,60 @@ export function useZipmotorProgram() {
       onSettled,
     }),
     markDefaultMutation: useMutation({
-      mutationFn: async ({ lease, address: leaseAddress }: { lease: Lease; address: Address }) => {
+      mutationFn: async ({ lease, address: leaseAddress }: LeaseParams) => {
         const [riderRecord] = await findRiderRecordPda({ rider: lease.rider })
         return sendInstruction(async (caller) =>
           getMarkDefaultInstruction({ caller, lease: leaseAddress, riderRecord }),
         )
       },
+      onSettled,
+    }),
+    // The terms come from the same Lease the rider was shown; the program rejects them if the
+    // offer on chain differs (TermsMismatch).
+    acceptMutation: useMutation({
+      mutationFn: ({ lease, address: leaseAddress }: LeaseParams) =>
+        sendInstruction((rider) =>
+          getAcceptLeaseInstructionAsync({
+            rider,
+            financier: lease.financier,
+            mint: lease.mint,
+            lease: leaseAddress,
+            price: lease.price,
+            installment: lease.installment,
+            periodSecs: lease.periodSecs,
+            graceSecs: lease.graceSecs,
+          }),
+        ),
+      onSettled,
+    }),
+    cancelOfferMutation: useMutation({
+      mutationFn: ({ address: leaseAddress }: LeaseParams) =>
+        sendInstruction(async (financier) => getCancelOfferInstruction({ financier, lease: leaseAddress })),
+      onSettled,
+    }),
+    declineOfferMutation: useMutation({
+      mutationFn: ({ lease, address: leaseAddress }: LeaseParams) =>
+        sendInstruction(async (rider) =>
+          getDeclineOfferInstruction({ rider, financier: lease.financier, lease: leaseAddress }),
+        ),
+      onSettled,
+    }),
+    // Permissionless; the program sends the lease rent back to the financier.
+    expireOfferMutation: useMutation({
+      mutationFn: ({ lease, address: leaseAddress }: LeaseParams) =>
+        sendInstruction((caller) =>
+          getExpireOfferInstructionAsync({ caller, financier: lease.financier, lease: leaseAddress }),
+        ),
+      onSettled,
+    }),
+    closeLeaseMutation: useMutation({
+      mutationFn: ({ address: leaseAddress }: LeaseParams) =>
+        sendInstruction(async (financier) => getCloseLeaseInstruction({ financier, lease: leaseAddress })),
+      onSettled,
+    }),
+    setImmobilizedMutation: useMutation({
+      mutationFn: ({ address: leaseAddress, value }: LeaseParams & { value: boolean }) =>
+        sendInstruction(async (financier) => getSetImmobilizedInstruction({ financier, lease: leaseAddress, value })),
       onSettled,
     }),
   }

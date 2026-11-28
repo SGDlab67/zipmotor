@@ -1,3 +1,4 @@
+import { LeaseStatus } from '@project/anchor'
 import type { ReactNode } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 
@@ -48,5 +49,28 @@ export function Button({
     >
       <Text className="text-white font-bold">{busy ? 'Working...' : label}</Text>
     </Pressable>
+  )
+}
+
+const STATUS_STYLE: Record<LeaseStatus, string> = {
+  [LeaseStatus.Active]: 'bg-green-100 text-green-700',
+  [LeaseStatus.Defaulted]: 'bg-red-100 text-red-700',
+  [LeaseStatus.Completed]: 'bg-blue-100 text-blue-700',
+  [LeaseStatus.Offered]: 'bg-amber-100 text-amber-700',
+}
+
+export function StatusBadge({ status }: { status: LeaseStatus }) {
+  return (
+    <Text className={`px-2 py-1 rounded-full text-xs font-bold overflow-hidden ${STATUS_STYLE[status]}`}>
+      {LeaseStatus[status]}
+    </Text>
+  )
+}
+
+export function ImmobilizedBadge() {
+  return (
+    <Text className="px-2 py-1 rounded-full text-xs font-bold overflow-hidden bg-gray-800 text-white self-start">
+      Immobilized (advisory signal)
+    </Text>
   )
 }

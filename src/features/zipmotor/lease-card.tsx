@@ -1,22 +1,27 @@
 import { LeaseStatus } from '@project/anchor'
 import type { Address } from '@solana/kit'
 import { openURL } from 'expo-linking'
+import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import { useEffect, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { AppAddressLink } from '../../components/app-address-link'
 import { formatError } from '../../utils/format-error'
 import { useNetwork } from '../network/use-network'
-import { useLeaseQuery } from './data-access/use-lease-query'
+import { useLeaseQuery, useRiderRecordRentQuery } from './data-access/use-lease-query'
 import { useMintInfo } from './data-access/use-mint-info'
+import { useConfigQuery } from './data-access/use-registry-query'
 import { useZipmotorProgram } from './data-access/use-zipmotor-program'
-import { formatCountdown, formatUnits, isPastGrace } from './lease-utils'
-import { Button, Card } from './zipmotor-ui'
-
-const STATUS_STYLE = {
-  [LeaseStatus.Active]: 'bg-green-100 text-green-700',
-  [LeaseStatus.Defaulted]: 'bg-red-100 text-red-700',
-  [LeaseStatus.Completed]: 'bg-blue-100 text-blue-700',
-}
+import {
+  canCloseLease,
+  canExpireOffer,
+  canMarkDefault,
+  canSetImmobilized,
+  formatCountdown,
+  formatDuration,
+  formatUnits,
+  installmentCount,
+} from './lease-utils'
+import { Button, Card, ImmobilizedBadge, StatusBadge } from './zipmotor-ui'
 
 function Stat({ label, value }: { label: string; value: string | number }) {
   return (
@@ -27,12 +32,50 @@ function Stat({ label, value }: { label: string; value: string | number }) {
   )
 }
 
-// One lease: progress, due time, status, rider record, and the pay / mark default actions.
+function Term({ label, value }: { label: string; value: string }) {
+  return (
+    <View className="flex-row justify-between gap-3 mb-1">
+      <Text className="text-gray-500 dark:text-gray-400">{label}</Text>
+      <Text className="text-gray-800 dark:text-white font-semibold flex-1 text-right">{value}</Text>
+    </View>
+  )
+}
+
+const Note = ({ children }: { children: string }) => (
+  <Text className="text-xs text-gray-500 text-center">{children}</Text>
+)
+
+// One lease: terms while Offered, then progress, due time, status, rider record, and the actions
+// the connected wallet may take. Actions are gated by the same rules as the program.
 export function LeaseCard({ leaseAddress }: { leaseAddress: Address }) {
   const { getExplorerUrl } = useNetwork()
+  const { account } = useMobileWallet()
   const query = useLeaseQuery(leaseAddress)
   const mintInfo = useMintInfo(query.data?.lease.mint)
-  const { payMutation, markDefaultMutation } = useZipmotorProgram()
+  const config = useConfigQuery()
+  const {
+    payMutation,
+    markDefaultMutation,
+    acceptMutation,
+    declineOfferMutation,
+    cancelOfferMutation,
+    expireOfferMutation,
+    closeLeaseMutation,
+    setImmobilizedMutation,
+  } = useZipmotorProgram()
+  const mutations = [
+    payMutation,
+    markDefaultMutation,
+    acceptMutation,
+    declineOfferMutation,
+    cancelOfferMutation,
+    expireOfferMutation,
+    closeLeaseMutation,
+    setImmobilizedMutation,
+  ]
+  const isRider = !!account && account.address === query.data?.lease.rider
+  const offered = query.data?.lease.status === LeaseStatus.Offered
+  const rent = useRiderRecordRentQuery(offered && isRider && query.data?.record === null)
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000))
 
   useEffect(() => {
@@ -41,9 +84,9 @@ export function LeaseCard({ leaseAddress }: { leaseAddress: Address }) {
   }, [])
 
   const data = query.data
-  const error = query.error ?? mintInfo.error ?? payMutation.error ?? markDefaultMutation.error
-  const lastSignature = payMutation.data ?? markDefaultMutation.data
-  const isBusy = payMutation.isPending || markDefaultMutation.isPending
+  const error = mintInfo.error ?? mutations.find((m) => m.error)?.error
+  const lastSignature = mutations.find((m) => m.data)?.data
+  const isBusy = mutations.some((m) => m.isPending)
 
   if (query.isLoading)
     return (
@@ -62,75 +105,243 @@ export function LeaseCard({ leaseAddress }: { leaseAddress: Address }) {
   if (!data)
     return (
       <Card title="Lease">
-        <Text className="text-gray-500">No lease found for this bike.</Text>
+        <Text className="text-gray-500">
+          {cancelOfferMutation.isSuccess
+            ? 'Offer cancelled. The lease rent was refunded and the VIN is free again.'
+            : declineOfferMutation.isSuccess
+              ? 'Offer declined. The VIN is free again.'
+              : expireOfferMutation.isSuccess
+                ? 'Offer expired. The rent went back to the lender and the VIN is free again.'
+                : closeLeaseMutation.isSuccess
+                  ? 'Lease closed. The rent was refunded and the VIN is free again.'
+                  : 'No lease found for this bike.'}
+        </Text>
       </Card>
     )
 
   const { lease, record } = data
+  const isFinancier = !!account && account.address === lease.financier
   const decimals = mintInfo.data?.decimals ?? 0
   const fmt = (v: bigint) => formatUnits(v, decimals)
+  // Terms are only shown in token units; base units would misstate the price by 10^decimals.
+  const amount = (v: bigint) =>
+    mintInfo.data ? `${fmt(v)} tokens` : mintInfo.isError ? `${v.toString()} base units` : '...'
   const pct = lease.price > 0n ? Number((lease.paid * 10000n) / lease.price) / 100 : 0
   const completed = lease.status === LeaseStatus.Completed
   const dueIn = Number(lease.nextDueTs) - now
-  const canMarkDefault = lease.status === LeaseStatus.Active && isPastGrace(now, lease.nextDueTs, lease.graceSecs)
+  const defaultable = canMarkDefault(lease, now)
+  const lockable = canSetImmobilized(lease, now)
+  const closable = canCloseLease(lease, now)
+  const ttl = config.data?.offerTtlSecs
+  const expiresIn = ttl === undefined ? null : Number(lease.offeredAt + ttl) - now
+  const expirable = ttl !== undefined && canExpireOffer(lease, ttl, now)
   const nextAmount = lease.installment < lease.price - lease.paid ? lease.installment : lease.price - lease.paid
+  const params = { lease, address: leaseAddress }
 
   return (
-    <Card title="Lease">
-      <View className="flex-row items-center justify-between mb-3">
-        <Text className="text-gray-600 dark:text-gray-400">
-          {fmt(lease.paid)} / {fmt(lease.price)}
+    <Card title={offered ? 'Lease offer' : 'Lease'}>
+      <View className="flex-row items-center justify-between mb-3 gap-2">
+        <Text className="text-gray-600 dark:text-gray-400 flex-1">
+          {offered ? 'Offered, waiting for the rider to accept' : `${fmt(lease.paid)} / ${fmt(lease.price)}`}
         </Text>
-        <Text className={`px-3 py-1 rounded-full text-xs font-bold overflow-hidden ${STATUS_STYLE[lease.status]}`}>
-          {LeaseStatus[lease.status]}
-        </Text>
+        <StatusBadge status={lease.status} />
       </View>
-      <View className="h-3 bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden mb-1">
-        <View className="h-3 bg-green-500" style={{ width: `${pct}%` }} />
-      </View>
-      <Text className="text-xs text-gray-500 dark:text-gray-400 mb-4">{pct.toFixed(0)}% paid</Text>
-
-      {completed ? (
-        <Text className="text-blue-600 dark:text-blue-400 font-semibold mb-4">Paid off. The rider owns the bike.</Text>
-      ) : (
-        <Text className="text-gray-700 dark:text-gray-300 mb-4">
-          Next {fmt(nextAmount)} due {formatCountdown(dueIn)}
-          {'\n'}
-          <Text className="text-xs text-gray-500">
-            ({new Date(Number(lease.nextDueTs) * 1000).toLocaleString()}, grace {lease.graceSecs.toString()}s)
+      {lease.immobilized ? (
+        <View className="mb-3 gap-1">
+          <ImmobilizedBadge />
+          <Text className="text-xs text-gray-500 dark:text-gray-400">
+            The financier asked the bike&apos;s tracker to lock it. Nothing on chain stops the bike. Any payment clears
+            it.
           </Text>
-        </Text>
+        </View>
+      ) : null}
+
+      {offered ? (
+        <View className="mb-4 border border-amber-300 dark:border-amber-700 rounded-xl p-3">
+          <Term label="Price" value={amount(lease.price)} />
+          <Term
+            label="Installment"
+            value={`${amount(lease.installment)} every ${formatDuration(Number(lease.periodSecs))}`}
+          />
+          <Term label="Payments" value={installmentCount(lease.price, lease.installment).toString()} />
+          <Term label="Grace" value={`${formatDuration(Number(lease.graceSecs))} after each due date`} />
+          <Term label="First due" value={`${formatDuration(Number(lease.periodSecs))} after accepting`} />
+          <Term
+            label="Offer expires"
+            value={
+              expiresIn === null
+                ? config.isError
+                  ? 'unknown'
+                  : '...'
+                : expirable
+                  ? `${formatDuration(expiresIn)} ago`
+                  : formatCountdown(expiresIn)
+            }
+          />
+          <View className="mt-2">
+            <AppAddressLink address={lease.mint} label="Mint" />
+            <AppAddressLink address={lease.financier} label="Financier" />
+          </View>
+        </View>
+      ) : (
+        <>
+          <View className="h-3 bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden mb-1">
+            <View className="h-3 bg-green-500" style={{ width: `${pct}%` }} />
+          </View>
+          <Text className="text-xs text-gray-500 dark:text-gray-400 mb-4">{pct.toFixed(0)}% paid</Text>
+          {completed ? (
+            <Text className="text-blue-600 dark:text-blue-400 font-semibold mb-4">
+              Fully paid on-chain. Any ownership transfer happens off-chain.
+            </Text>
+          ) : (
+            <Text className="text-gray-700 dark:text-gray-300 mb-4">
+              Next {fmt(nextAmount)} due {formatCountdown(dueIn)}
+              {'\n'}
+              <Text className="text-xs text-gray-500">
+                ({new Date(Number(lease.nextDueTs) * 1000).toLocaleString()}, grace{' '}
+                {formatDuration(Number(lease.graceSecs))})
+              </Text>
+            </Text>
+          )}
+        </>
       )}
 
-      <View className="flex-row mb-4 border-t border-gray-200 dark:border-gray-800 pt-3">
-        <Stat label="on time" value={record.onTime} />
-        <Stat label="late" value={record.late} />
-        <Stat label="defaults" value={record.defaults} />
-        <Stat label="paid" value={fmt(record.totalPaid)} />
-      </View>
+      {record ? (
+        <View className="flex-row mb-4 border-t border-gray-200 dark:border-gray-800 pt-3">
+          <Stat label="on time" value={record.onTime} />
+          <Stat label="late" value={record.late} />
+          <Stat label="defaults" value={record.defaults} />
+          {/* not record.totalPaid: it sums raw amounts across mints with different decimals */}
+          <Stat label="completed" value={record.leasesCompleted} />
+        </View>
+      ) : (
+        <Text className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+          No rider record yet. It is created when the rider accepts their first lease.
+        </Text>
+      )}
 
       <View className="mb-3">
         <AppAddressLink address={leaseAddress} label="Lease" />
         <AppAddressLink address={lease.rider} label="Rider" />
-        <AppAddressLink address={lease.financier} label="Financier" />
+        {offered ? null : <AppAddressLink address={lease.financier} label="Financier" />}
       </View>
 
       <View className="gap-2">
+        {offered && isRider ? (
+          <>
+            <Button
+              label="Accept these terms"
+              disabled={!mintInfo.data || isBusy}
+              busy={acceptMutation.isPending}
+              onPress={() => acceptMutation.mutate(params)}
+            />
+            <Button
+              label="Decline"
+              tone="blue"
+              disabled={isBusy}
+              busy={declineOfferMutation.isPending}
+              onPress={() => declineOfferMutation.mutate(params)}
+            />
+            <Note>Declining frees the bike&apos;s VIN and costs only the network fee.</Note>
+            <Note>
+              {record
+                ? 'Your rider record already exists, so accepting costs only the network fee.'
+                : rent.data !== undefined
+                  ? `Accepting creates your rider record: ${formatUnits(rent.data, 9)} SOL rent, once, plus the network fee.`
+                  : 'Accepting creates your rider record, which costs a small one-time SOL rent plus the network fee.'}
+            </Note>
+          </>
+        ) : null}
+        {offered && expirable && isRider ? (
+          <Note>
+            This offer is past its expiry. You can still accept it until someone expires it, and anyone may do so at any
+            moment.
+          </Note>
+        ) : null}
+        {offered && expirable && account ? (
+          <>
+            <Button
+              label="Expire offer"
+              tone="blue"
+              disabled={isBusy}
+              busy={expireOfferMutation.isPending}
+              onPress={() => expireOfferMutation.mutate(params)}
+            />
+            <Note>Anyone may expire a stale offer. The rent goes back to the lender and the VIN is freed.</Note>
+          </>
+        ) : null}
+        {offered && isFinancier ? (
+          <>
+            <Note>Share the lease address or VIN with the rider so they can review and accept.</Note>
+            <Button
+              label="Cancel offer"
+              tone="red"
+              disabled={isBusy}
+              busy={cancelOfferMutation.isPending}
+              onPress={() => cancelOfferMutation.mutate(params)}
+            />
+            <Note>Closes the lease, refunds its rent to you and frees the VIN.</Note>
+          </>
+        ) : null}
+
         <Button
-          label={`Pay installment${completed ? '' : ` (${fmt(nextAmount)})`}`}
-          disabled={completed || !mintInfo.data}
+          label={`Pay installment${completed || offered ? '' : ` (${fmt(nextAmount)})`}`}
+          disabled={completed || offered || !mintInfo.data || isBusy}
           busy={payMutation.isPending}
-          onPress={() => payMutation.mutate({ lease, address: leaseAddress })}
+          onPress={() => payMutation.mutate(params)}
         />
         <Button
           label="Mark default"
           tone="red"
-          disabled={!canMarkDefault || isBusy}
+          disabled={!defaultable || isBusy}
           busy={markDefaultMutation.isPending}
-          onPress={() => markDefaultMutation.mutate({ lease, address: leaseAddress })}
+          onPress={() => markDefaultMutation.mutate(params)}
         />
-        {!canMarkDefault && !completed && lease.status === LeaseStatus.Active ? (
-          <Text className="text-xs text-gray-500 text-center">Mark default unlocks after due time plus grace.</Text>
+        {offered ? <Note>Payments and defaults start once the rider accepts.</Note> : null}
+        {!defaultable && lease.status === LeaseStatus.Active ? (
+          <Note>Mark default unlocks after due time plus grace.</Note>
+        ) : null}
+
+        {isFinancier && lease.immobilized ? (
+          <Button
+            label="Release lock"
+            tone="blue"
+            disabled={isBusy}
+            busy={setImmobilizedMutation.isPending}
+            onPress={() => setImmobilizedMutation.mutate({ ...params, value: false })}
+          />
+        ) : null}
+        {isFinancier && !lease.immobilized && !offered && !completed ? (
+          <>
+            <Button
+              label="Set immobilized"
+              tone="red"
+              disabled={!lockable || isBusy}
+              busy={setImmobilizedMutation.isPending}
+              onPress={() => setImmobilizedMutation.mutate({ ...params, value: true })}
+            />
+            <Note>
+              {lockable
+                ? "Records a lock request for the bike's tracker; nothing on chain stops the bike. Any payment clears it."
+                : 'Allowed once the lease is defaulted or past due plus grace. Any payment clears it.'}
+            </Note>
+          </>
+        ) : null}
+        {isFinancier && (completed || lease.status === LeaseStatus.Defaulted) ? (
+          <>
+            <Button
+              label="Close lease"
+              tone="red"
+              disabled={!closable || isBusy}
+              busy={closeLeaseMutation.isPending}
+              onPress={() => closeLeaseMutation.mutate(params)}
+            />
+            <Note>
+              {completed
+                ? 'Refunds the lease rent and frees the VIN. The rider record keeps the completion.'
+                : `Allowed once unlocked and one period past due plus grace. The rider can no longer cure after close; their record keeps the default.`}
+            </Note>
+          </>
         ) : null}
       </View>
 
