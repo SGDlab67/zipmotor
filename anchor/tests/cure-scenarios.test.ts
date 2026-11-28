@@ -34,7 +34,7 @@ const VARIANT = process.env.VARIANT ?? 'baseline'
 const OUT = process.env.RESULTS_FILE
 const rpcUrl = process.env.ANCHOR_PROVIDER_URL ?? 'http://127.0.0.1:8899'
 const rpc = createSolanaRpc(rpcUrl)
-const rpcSubscriptions = createSolanaRpcSubscriptions(rpcUrl.replace('https', 'wss').replace('http', 'ws'))
+const rpcSubscriptions = createSolanaRpcSubscriptions(rpcUrl.replace('https', 'wss').replace('http', 'ws').replace(':8899', ':8900'))
 const sendAndConfirm = sendAndConfirmTransactionFactory({ rpc, rpcSubscriptions })
 const sh = (cmd: string) => execSync(`${cmd} --url ${rpcUrl}`, { encoding: 'utf8' })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
