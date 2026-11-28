@@ -4,6 +4,7 @@ Lease-to-own motorcycle financing on Solana. Each bike's lease is an account see
 
 Built for the Dev3pack hackathon.
 
+- Live site, with a lease simulator and the devnet run: https://zipmotor.vercel.app
 - Program ID: `EhHkkSYS98A8oY1tpFJh3B9g6cG1JbJkD3hLdod7qNxq`
 - Devnet: this version is deployed and its config is initialized (2026-11-28). The full demo has run against it (see [Status](#status)).
 - Security and trust model, including three AI security reviews: [docs/security-and-trust-model.md](docs/security-and-trust-model.md)
