@@ -1,7 +1,7 @@
 use anchor_lang::prelude::*;
 
 /// Borsh stores this as a one-byte index, so variants are append-only:
-/// Active = 0, Defaulted = 1, Completed = 2, Offered = 3.
+/// Active = 0, Defaulted = 1, Completed = 2, Offered = 3, Repossessed = 4.
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug, InitSpace)]
 pub enum LeaseStatus {
     Active,
@@ -9,12 +9,15 @@ pub enum LeaseStatus {
     Completed,
     /// Created by the financier, waiting for the rider to sign `accept_lease`.
     Offered,
+    /// Defaulted past the cure window; the financier took the title back. Only close remains.
+    Repossessed,
 }
 
 /// One lease per bike. The PDA is seeded by the VIN hash, so a second
 /// financier cannot open a lease on the same bike: `init` fails.
 ///
-/// Layout change: `immobilized` then `offered_at` were appended (8 + 187 bytes, was 8 + 178).
+/// Layout change: `immobilized`, `offered_at`, `title_mint`, `title_in_escrow` were appended
+/// (8 + 220 bytes, was 8 + 178).
 /// Lease accounts written by the earlier program no longer deserialize.
 #[account]
 #[derive(Debug, InitSpace)]
@@ -37,6 +40,12 @@ pub struct Lease {
     pub immobilized: bool,
     /// When create_lease ran; expire_offer may close an Offered lease after config.offer_ttl_secs.
     pub offered_at: i64,
+    /// Token-2022 mint of the bike's title token: supply 1, decimals 0, no mint or freeze
+    /// authority, close authority = this lease PDA. Created by create_lease.
+    pub title_mint: Pubkey,
+    /// True while the token sits in the lease's vault (ATA of the lease PDA for title_mint).
+    /// Set false only by claim_title (to the rider) or reclaim_title (to the financier).
+    pub title_in_escrow: bool,
 }
 
 /// Portable repayment history, readable by any financier. Only the rider creates it

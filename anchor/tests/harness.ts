@@ -42,7 +42,7 @@ const wsUrl = rpcUrl.replace('https', 'wss').replace('http', 'ws').replace(':889
 const rpcSubscriptions = createSolanaRpcSubscriptions(wsUrl)
 const sendAndConfirm = sendAndConfirmTransactionFactory({ rpc, rpcSubscriptions })
 
-export const sh = (cmd: string) => execSync(`${cmd} --url ${rpcUrl}`, { encoding: 'utf8' })
+export const sh = (cmd: string) => execSync(`${cmd} --url ${rpcUrl}`, { encoding: 'utf8', stdio: 'pipe' })
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 // Other signers ride on the instruction's account metas, so only the fee payer is passed.
@@ -144,3 +144,49 @@ export async function allowMint(mint: Address) {
 
 // A legacy SPL mint, allowlisted.
 export const createAllowedMint = () => allowMint(createMint())
+
+const TOKEN_2022 = address('TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb')
+const ASSOCIATED_TOKEN = address('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL')
+
+// Token-2022 associated token account (the title vault when owner is the lease PDA).
+export const findTitleVault = (owner: Address, titleMint: Address) =>
+  getProgramDerivedAddress({
+    programAddress: ASSOCIATED_TOKEN,
+    seeds: [
+      getAddressEncoder().encode(owner),
+      getAddressEncoder().encode(TOKEN_2022),
+      getAddressEncoder().encode(titleMint),
+    ],
+  })
+
+// Sum of lamports held by the given accounts (0 for accounts that do not exist).
+export async function balances(...accounts: Address[]) {
+  let total = 0n
+  for (const a of accounts) total += (await rpc.getBalance(a, { commitment: 'confirmed' }).send()).value
+  return total
+}
+
+type Parsed = { parsed: { type: string; info: Record<string, unknown> } }
+async function parsed(account: Address) {
+  const { value } = await rpc.getAccountInfo(account, { commitment: 'confirmed', encoding: 'jsonParsed' }).send()
+  return value ? (value.data as unknown as Parsed).parsed : null
+}
+// Token account as the RPC parses it: owner, mint, amount (bigint), or null when closed.
+export async function tokenAccount(account: Address) {
+  const p = await parsed(account)
+  if (!p) return null
+  const info = p.info as { owner: Address; mint: Address; tokenAmount: { amount: string } }
+  return { owner: info.owner, mint: info.mint, amount: BigInt(info.tokenAmount.amount) }
+}
+export async function mintInfo(mint: Address) {
+  const p = await parsed(mint)
+  if (!p) return null
+  const info = p.info as {
+    supply: string
+    decimals: number
+    mintAuthority: string | null
+    freezeAuthority: string | null
+    extensions?: { extension: string; state: Record<string, unknown> }[]
+  }
+  return { ...info, supply: BigInt(info.supply) }
+}

@@ -3,6 +3,7 @@ pub mod error;
 pub mod events;
 pub mod instructions;
 pub mod state;
+pub mod title;
 pub mod transitions;
 
 use anchor_lang::prelude::*;
@@ -78,6 +79,14 @@ pub mod zipmotor {
 
     pub fn expire_offer(ctx: Context<ExpireOffer>) -> Result<()> {
         instructions::expire_offer::handle_expire_offer(ctx)
+    }
+
+    pub fn claim_title(ctx: Context<ClaimTitle>) -> Result<()> {
+        instructions::claim_title::handle_claim_title(ctx)
+    }
+
+    pub fn reclaim_title(ctx: Context<ReclaimTitle>) -> Result<()> {
+        instructions::reclaim_title::handle_reclaim_title(ctx)
     }
 
     pub fn pay_installment(ctx: Context<PayInstallment>) -> Result<()> {

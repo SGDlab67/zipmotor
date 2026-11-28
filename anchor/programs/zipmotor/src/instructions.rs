@@ -1,5 +1,6 @@
 pub mod accept_lease;
 pub mod cancel_offer;
+pub mod claim_title;
 pub mod close_lease;
 pub mod create_lease;
 pub mod decline_offer;
@@ -9,10 +10,12 @@ pub mod init_config;
 pub mod mark_default;
 pub mod mint_allowlist;
 pub mod pay_installment;
+pub mod reclaim_title;
 pub mod set_immobilized;
 
 pub use accept_lease::*;
 pub use cancel_offer::*;
+pub use claim_title::*;
 pub use close_lease::*;
 pub use create_lease::*;
 pub use decline_offer::*;
@@ -22,4 +25,5 @@ pub use init_config::*;
 pub use mark_default::*;
 pub use mint_allowlist::*;
 pub use pay_installment::*;
+pub use reclaim_title::*;
 pub use set_immobilized::*;

@@ -16,12 +16,13 @@ pub struct CloseLease<'info> {
     pub lease: Account<'info, Lease>,
 }
 
-/// Ends a finished or abandoned lease so the bike's VIN can be leased again; rent goes back to
-/// the financier. The rider record is not touched: completions and defaults stay counted.
+/// Ends a lease whose title has left escrow (claimed after payoff, or reclaimed on repossession)
+/// so the VIN can be leased again; rent goes back to the financier. The rider record is not
+/// touched: completions and defaults stay counted.
 /// See transitions::check_close for when this is allowed.
 pub fn handle_close_lease(ctx: Context<CloseLease>) -> Result<()> {
     let lease = &ctx.accounts.lease;
-    transitions::check_close(lease, Clock::get()?.unix_timestamp)?;
+    transitions::check_close(lease)?;
     emit!(LeaseClosed {
         lease: lease.key(),
         rider: lease.rider,

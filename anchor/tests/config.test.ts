@@ -31,6 +31,7 @@ import {
 import {
   admin,
   allowMint,
+  balances,
   createAllowedMint,
   createAta,
   createMint,
@@ -38,6 +39,7 @@ import {
   ensureConfig,
   errorCode,
   eventData,
+  findTitleVault,
   fund,
   initConfigInstruction,
   programDataAddress,
@@ -74,7 +76,17 @@ describe('config and access control', () => {
   }, 180_000)
 
   const offer = async (by: KeyPairSigner, m: Address, terms = TERMS, vinHash = vin()) =>
-    send(await getCreateLeaseInstructionAsync({ financier: by, rider: rider.address, mint: m, vinHash, ...terms }), by)
+    send(
+      await getCreateLeaseInstructionAsync({
+        titleMint: await generateKeyPairSigner(),
+        financier: by,
+        rider: rider.address,
+        mint: m,
+        vinHash,
+        ...terms,
+      }),
+      by,
+    )
 
   it.skipIf(!freshLedger)(
     'config init by wrong signer rejected',
@@ -241,16 +253,20 @@ describe('config and access control', () => {
     const vinHash = vin()
     const [lease] = await findLeasePda({ vinHash })
     await offer(financier, mint, TERMS, vinHash)
+    const titleMint = (await fetchLease(rpc, lease)).data.titleMint
     const expire = async (f = financier.address) =>
-      send(await getExpireOfferInstructionAsync({ caller: stranger, financier: f, lease }), stranger)
+      send(await getExpireOfferInstructionAsync({ caller: stranger, financier: f, lease, titleMint }), stranger)
     expect(await errorCode(expire())).toBe(ZIPMOTOR_ERROR__OFFER_NOT_EXPIRED)
     await sleep(Number(TEST_CONFIG.offerTtlSecs) * 1000 + 2500)
     expect(await errorCode(expire(stranger.address))).toBe(CONSTRAINT_HAS_ONE) // rent cannot be redirected
-    const rent = (await rpc.getBalance(lease).send()).value
-    const before = (await rpc.getBalance(financier.address).send()).value
+    const [vault] = await findTitleVault(lease, titleMint)
+    const rent = await balances(lease, titleMint, vault)
+    const before = await balances(financier.address)
     const sig = await expire()
     expect((await fetchMaybeLease(rpc, lease)).exists).toBe(false)
-    expect((await rpc.getBalance(financier.address).send()).value - before).toBe(rent)
+    // lease, title vault and title mint all closed; every lamport goes to the financier
+    expect(await balances(lease, titleMint, vault)).toBe(0n)
+    expect((await balances(financier.address)) - before).toBe(rent)
     expect(parseOfferExpiredEvent((await eventData(sig))[0])).toMatchObject({
       lease,
       financier: financier.address,
@@ -271,7 +287,15 @@ describe('config and access control', () => {
     await sleep(Number(TEST_CONFIG.offerTtlSecs) * 1000 + 2500)
     expect(
       await errorCode(
-        send(await getExpireOfferInstructionAsync({ caller: stranger, financier: financier.address, lease }), stranger),
+        send(
+          await getExpireOfferInstructionAsync({
+            caller: stranger,
+            financier: financier.address,
+            lease,
+            titleMint: (await fetchLease(rpc, lease)).data.titleMint,
+          }),
+          stranger,
+        ),
       ),
     ).toBe(ZIPMOTOR_ERROR__NOT_OFFERED)
   }, 60_000)

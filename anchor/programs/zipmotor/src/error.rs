@@ -18,7 +18,7 @@ pub enum ErrorCode {
     NotLockable,
     #[msg("Arithmetic overflow")]
     Overflow,
-    #[msg("Lease can only be closed when completed, or defaulted, unlocked and past the cure window")]
+    #[msg("Lease can only be closed once the title has left escrow (claimed or reclaimed)")]
     NotClosable,
     #[msg("Mint has a Token-2022 extension that can block or alter payments")]
     UnsupportedMint,
@@ -26,4 +26,8 @@ pub enum ErrorCode {
     OfferNotExpired,
     #[msg("Signer is not the program upgrade authority")]
     NotUpgradeAuthority,
+    #[msg("Title can only be claimed from a completed lease that still holds it")]
+    TitleNotClaimable,
+    #[msg("Title can only be reclaimed from a defaulted lease past the cure window")]
+    NotRepossessable,
 }

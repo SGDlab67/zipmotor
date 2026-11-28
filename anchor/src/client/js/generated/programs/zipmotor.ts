@@ -55,21 +55,24 @@ import {
 import {
   getAcceptLeaseInstructionAsync,
   getAllowMintInstructionAsync,
-  getCancelOfferInstruction,
+  getCancelOfferInstructionAsync,
+  getClaimTitleInstructionAsync,
   getCloseLeaseInstruction,
   getCreateLeaseInstructionAsync,
-  getDeclineOfferInstruction,
+  getDeclineOfferInstructionAsync,
   getDisallowMintInstructionAsync,
   getExpireOfferInstructionAsync,
   getInitConfigInstructionAsync,
   getMarkDefaultInstruction,
   getPayInstallmentInstruction,
+  getReclaimTitleInstructionAsync,
   getRegisterFinancierInstructionAsync,
   getRevokeFinancierInstructionAsync,
   getSetImmobilizedInstruction,
   parseAcceptLeaseInstruction,
   parseAllowMintInstruction,
   parseCancelOfferInstruction,
+  parseClaimTitleInstruction,
   parseCloseLeaseInstruction,
   parseCreateLeaseInstruction,
   parseDeclineOfferInstruction,
@@ -78,15 +81,17 @@ import {
   parseInitConfigInstruction,
   parseMarkDefaultInstruction,
   parsePayInstallmentInstruction,
+  parseReclaimTitleInstruction,
   parseRegisterFinancierInstruction,
   parseRevokeFinancierInstruction,
   parseSetImmobilizedInstruction,
   type AcceptLeaseAsyncInput,
   type AllowMintAsyncInput,
-  type CancelOfferInput,
+  type CancelOfferAsyncInput,
+  type ClaimTitleAsyncInput,
   type CloseLeaseInput,
   type CreateLeaseAsyncInput,
-  type DeclineOfferInput,
+  type DeclineOfferAsyncInput,
   type DisallowMintAsyncInput,
   type ExpireOfferAsyncInput,
   type InitConfigAsyncInput,
@@ -94,6 +99,7 @@ import {
   type ParsedAcceptLeaseInstruction,
   type ParsedAllowMintInstruction,
   type ParsedCancelOfferInstruction,
+  type ParsedClaimTitleInstruction,
   type ParsedCloseLeaseInstruction,
   type ParsedCreateLeaseInstruction,
   type ParsedDeclineOfferInstruction,
@@ -102,10 +108,12 @@ import {
   type ParsedInitConfigInstruction,
   type ParsedMarkDefaultInstruction,
   type ParsedPayInstallmentInstruction,
+  type ParsedReclaimTitleInstruction,
   type ParsedRegisterFinancierInstruction,
   type ParsedRevokeFinancierInstruction,
   type ParsedSetImmobilizedInstruction,
   type PayInstallmentInput,
+  type ReclaimTitleAsyncInput,
   type RegisterFinancierAsyncInput,
   type RevokeFinancierAsyncInput,
   type SetImmobilizedInput,
@@ -193,6 +201,8 @@ export enum ZipmotorEvent {
   OfferCancelled,
   OfferDeclined,
   OfferExpired,
+  TitleClaimed,
+  TitleReclaimed,
 }
 
 export function identifyZipmotorEvent(event: { data: ReadonlyUint8Array } | ReadonlyUint8Array): ZipmotorEvent {
@@ -287,6 +297,24 @@ export function identifyZipmotorEvent(event: { data: ReadonlyUint8Array } | Read
   ) {
     return ZipmotorEvent.OfferExpired
   }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([91, 52, 60, 62, 89, 76, 177, 116])),
+      0,
+    )
+  ) {
+    return ZipmotorEvent.TitleClaimed
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([47, 176, 92, 48, 195, 134, 20, 108])),
+      0,
+    )
+  ) {
+    return ZipmotorEvent.TitleReclaimed
+  }
   throw new Error('The provided event could not be identified as a zipmotor event.')
 }
 
@@ -294,6 +322,7 @@ export enum ZipmotorInstruction {
   AcceptLease,
   AllowMint,
   CancelOffer,
+  ClaimTitle,
   CloseLease,
   CreateLease,
   DeclineOffer,
@@ -302,6 +331,7 @@ export enum ZipmotorInstruction {
   InitConfig,
   MarkDefault,
   PayInstallment,
+  ReclaimTitle,
   RegisterFinancier,
   RevokeFinancier,
   SetImmobilized,
@@ -337,6 +367,15 @@ export function identifyZipmotorInstruction(
     )
   ) {
     return ZipmotorInstruction.CancelOffer
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([11, 41, 203, 165, 46, 41, 27, 95])),
+      0,
+    )
+  ) {
+    return ZipmotorInstruction.ClaimTitle
   }
   if (
     containsBytes(
@@ -413,6 +452,15 @@ export function identifyZipmotorInstruction(
   if (
     containsBytes(
       data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([54, 173, 173, 88, 93, 21, 53, 225])),
+      0,
+    )
+  ) {
+    return ZipmotorInstruction.ReclaimTitle
+  }
+  if (
+    containsBytes(
+      data,
       fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([200, 47, 113, 39, 235, 193, 234, 194])),
       0,
     )
@@ -447,6 +495,7 @@ export type ParsedZipmotorInstruction<TProgram extends string = 'EhHkkSYS98A8oY1
   | ({ instructionType: ZipmotorInstruction.AcceptLease } & ParsedAcceptLeaseInstruction<TProgram>)
   | ({ instructionType: ZipmotorInstruction.AllowMint } & ParsedAllowMintInstruction<TProgram>)
   | ({ instructionType: ZipmotorInstruction.CancelOffer } & ParsedCancelOfferInstruction<TProgram>)
+  | ({ instructionType: ZipmotorInstruction.ClaimTitle } & ParsedClaimTitleInstruction<TProgram>)
   | ({ instructionType: ZipmotorInstruction.CloseLease } & ParsedCloseLeaseInstruction<TProgram>)
   | ({ instructionType: ZipmotorInstruction.CreateLease } & ParsedCreateLeaseInstruction<TProgram>)
   | ({ instructionType: ZipmotorInstruction.DeclineOffer } & ParsedDeclineOfferInstruction<TProgram>)
@@ -455,6 +504,7 @@ export type ParsedZipmotorInstruction<TProgram extends string = 'EhHkkSYS98A8oY1
   | ({ instructionType: ZipmotorInstruction.InitConfig } & ParsedInitConfigInstruction<TProgram>)
   | ({ instructionType: ZipmotorInstruction.MarkDefault } & ParsedMarkDefaultInstruction<TProgram>)
   | ({ instructionType: ZipmotorInstruction.PayInstallment } & ParsedPayInstallmentInstruction<TProgram>)
+  | ({ instructionType: ZipmotorInstruction.ReclaimTitle } & ParsedReclaimTitleInstruction<TProgram>)
   | ({ instructionType: ZipmotorInstruction.RegisterFinancier } & ParsedRegisterFinancierInstruction<TProgram>)
   | ({ instructionType: ZipmotorInstruction.RevokeFinancier } & ParsedRevokeFinancierInstruction<TProgram>)
   | ({ instructionType: ZipmotorInstruction.SetImmobilized } & ParsedSetImmobilizedInstruction<TProgram>)
@@ -475,6 +525,10 @@ export function parseZipmotorInstruction<TProgram extends string>(
     case ZipmotorInstruction.CancelOffer: {
       assertIsInstructionWithAccounts(instruction)
       return { instructionType: ZipmotorInstruction.CancelOffer, ...parseCancelOfferInstruction(instruction) }
+    }
+    case ZipmotorInstruction.ClaimTitle: {
+      assertIsInstructionWithAccounts(instruction)
+      return { instructionType: ZipmotorInstruction.ClaimTitle, ...parseClaimTitleInstruction(instruction) }
     }
     case ZipmotorInstruction.CloseLease: {
       assertIsInstructionWithAccounts(instruction)
@@ -507,6 +561,10 @@ export function parseZipmotorInstruction<TProgram extends string>(
     case ZipmotorInstruction.PayInstallment: {
       assertIsInstructionWithAccounts(instruction)
       return { instructionType: ZipmotorInstruction.PayInstallment, ...parsePayInstallmentInstruction(instruction) }
+    }
+    case ZipmotorInstruction.ReclaimTitle: {
+      assertIsInstructionWithAccounts(instruction)
+      return { instructionType: ZipmotorInstruction.ReclaimTitle, ...parseReclaimTitleInstruction(instruction) }
     }
     case ZipmotorInstruction.RegisterFinancier: {
       assertIsInstructionWithAccounts(instruction)
@@ -559,9 +617,13 @@ export type ZipmotorPluginInstructions = {
     config?: { programAddress?: Address | HasAddress },
   ) => ReturnType<typeof getAllowMintInstructionAsync> & SelfPlanAndSendFunctions
   cancelOffer: (
-    input: CancelOfferInput,
+    input: CancelOfferAsyncInput,
     config?: { programAddress?: Address | HasAddress },
-  ) => ReturnType<typeof getCancelOfferInstruction> & SelfPlanAndSendFunctions
+  ) => ReturnType<typeof getCancelOfferInstructionAsync> & SelfPlanAndSendFunctions
+  claimTitle: (
+    input: ClaimTitleAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getClaimTitleInstructionAsync> & SelfPlanAndSendFunctions
   closeLease: (
     input: CloseLeaseInput,
     config?: { programAddress?: Address | HasAddress },
@@ -571,9 +633,9 @@ export type ZipmotorPluginInstructions = {
     config?: { programAddress?: Address | HasAddress },
   ) => ReturnType<typeof getCreateLeaseInstructionAsync> & SelfPlanAndSendFunctions
   declineOffer: (
-    input: DeclineOfferInput,
+    input: DeclineOfferAsyncInput,
     config?: { programAddress?: Address | HasAddress },
-  ) => ReturnType<typeof getDeclineOfferInstruction> & SelfPlanAndSendFunctions
+  ) => ReturnType<typeof getDeclineOfferInstructionAsync> & SelfPlanAndSendFunctions
   disallowMint: (
     input: DisallowMintAsyncInput,
     config?: { programAddress?: Address | HasAddress },
@@ -594,6 +656,10 @@ export type ZipmotorPluginInstructions = {
     input: MakeOptional<PayInstallmentInput, 'payer'>,
     config?: { programAddress?: Address | HasAddress },
   ) => ReturnType<typeof getPayInstallmentInstruction> & SelfPlanAndSendFunctions
+  reclaimTitle: (
+    input: ReclaimTitleAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getReclaimTitleInstructionAsync> & SelfPlanAndSendFunctions
   registerFinancier: (
     input: RegisterFinancierAsyncInput,
     config?: { programAddress?: Address | HasAddress },
@@ -650,7 +716,14 @@ export function zipmotorProgram(config: { programAddress?: Address | HasAddress 
           cancelOffer: (input, instructionConfig) =>
             addSelfPlanAndSendFunctions(
               client,
-              getCancelOfferInstruction(input, {
+              getCancelOfferInstructionAsync(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          claimTitle: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getClaimTitleInstructionAsync(input, {
                 programAddress: instructionConfig?.programAddress ?? config.programAddress,
               }),
             ),
@@ -671,7 +744,7 @@ export function zipmotorProgram(config: { programAddress?: Address | HasAddress 
           declineOffer: (input, instructionConfig) =>
             addSelfPlanAndSendFunctions(
               client,
-              getDeclineOfferInstruction(input, {
+              getDeclineOfferInstructionAsync(input, {
                 programAddress: instructionConfig?.programAddress ?? config.programAddress,
               }),
             ),
@@ -710,6 +783,13 @@ export function zipmotorProgram(config: { programAddress?: Address | HasAddress 
                 { ...input, payer: input.payer ?? client.payer },
                 { programAddress: instructionConfig?.programAddress ?? config.programAddress },
               ),
+            ),
+          reclaimTitle: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getReclaimTitleInstructionAsync(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
             ),
           registerFinancier: (input, instructionConfig) =>
             addSelfPlanAndSendFunctions(

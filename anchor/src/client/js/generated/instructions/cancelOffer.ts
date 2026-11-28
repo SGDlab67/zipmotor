@@ -10,8 +10,10 @@ import {
   combineCodec,
   fixDecoderSize,
   fixEncoderSize,
+  getAddressEncoder,
   getBytesDecoder,
   getBytesEncoder,
+  getProgramDerivedAddress,
   getStructDecoder,
   getStructEncoder,
   SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS,
@@ -26,12 +28,14 @@ import {
   type Instruction,
   type InstructionWithAccounts,
   type InstructionWithData,
+  type ReadonlyAccount,
   type ReadonlyUint8Array,
   type WritableAccount,
   type WritableSignerAccount,
 } from '@solana/kit'
 import {
   getAccountMetaFactory,
+  getAddressFromResolvedInstructionAccount,
   type InstructionAccountInput,
   type InstructionAccountInputAddress,
   type InstructionSignerInput,
@@ -50,6 +54,9 @@ export type CancelOfferInstruction<
   TProgram extends string = typeof ZIPMOTOR_PROGRAM_ADDRESS,
   TAccountFinancier extends string | AccountMeta<string> = string,
   TAccountLease extends string | AccountMeta<string> = string,
+  TAccountTitleMint extends string | AccountMeta<string> = string,
+  TAccountTitleVault extends string | AccountMeta<string> = string,
+  TAccountTitleTokenProgram extends string | AccountMeta<string> = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb',
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -59,6 +66,9 @@ export type CancelOfferInstruction<
         ? WritableSignerAccount<TAccountFinancier> & AccountSignerMeta<TAccountFinancier>
         : TAccountFinancier,
       TAccountLease extends string ? WritableAccount<TAccountLease> : TAccountLease,
+      TAccountTitleMint extends string ? WritableAccount<TAccountTitleMint> : TAccountTitleMint,
+      TAccountTitleVault extends string ? WritableAccount<TAccountTitleVault> : TAccountTitleVault,
+      TAccountTitleTokenProgram extends string ? ReadonlyAccount<TAccountTitleTokenProgram> : TAccountTitleTokenProgram,
       ...TRemainingAccounts,
     ]
   >
@@ -85,25 +95,45 @@ export function getCancelOfferInstructionDataCodec(): FixedSizeCodec<
   return combineCodec(getCancelOfferInstructionDataEncoder(), getCancelOfferInstructionDataDecoder())
 }
 
-export type CancelOfferInput<
+export type CancelOfferAsyncInput<
   TAccountFinancier extends InstructionSignerInput = InstructionSignerInput,
   TAccountLease extends InstructionAccountInput = InstructionAccountInput,
+  TAccountTitleMint extends InstructionAccountInput = InstructionAccountInput,
+  TAccountTitleVault extends InstructionAccountInput = InstructionAccountInput,
+  TAccountTitleTokenProgram extends InstructionAccountInput = InstructionAccountInput,
 > = {
   financier: TAccountFinancier
   lease: TAccountLease
+  titleMint: TAccountTitleMint
+  titleVault?: TAccountTitleVault
+  titleTokenProgram?: TAccountTitleTokenProgram
 }
 
-export function getCancelOfferInstruction<
+export async function getCancelOfferInstructionAsync<
   TAccountFinancier extends InstructionSignerInput,
   TAccountLease extends InstructionAccountInput,
+  TAccountTitleMint extends InstructionAccountInput,
+  TAccountTitleVault extends InstructionAccountInput,
+  TAccountTitleTokenProgram extends InstructionAccountInput,
   TProgramAddress extends Address = typeof ZIPMOTOR_PROGRAM_ADDRESS,
 >(
-  input: CancelOfferInput<TAccountFinancier, TAccountLease>,
+  input: CancelOfferAsyncInput<
+    TAccountFinancier,
+    TAccountLease,
+    TAccountTitleMint,
+    TAccountTitleVault,
+    TAccountTitleTokenProgram
+  >,
   config?: { programAddress?: TProgramAddress | { readonly address: TProgramAddress } },
-): CancelOfferInstruction<
-  TProgramAddress,
-  ResolvedInstructionAccountMeta<TAccountFinancier, InstructionAccountInputAddress<TAccountFinancier>>,
-  ResolvedInstructionAccountMeta<TAccountLease, InstructionAccountInputAddress<TAccountLease>>
+): Promise<
+  CancelOfferInstruction<
+    TProgramAddress,
+    ResolvedInstructionAccountMeta<TAccountFinancier, InstructionAccountInputAddress<TAccountFinancier>>,
+    ResolvedInstructionAccountMeta<TAccountLease, InstructionAccountInputAddress<TAccountLease>>,
+    ResolvedInstructionAccountMeta<TAccountTitleMint, InstructionAccountInputAddress<TAccountTitleMint>>,
+    ResolvedInstructionAccountMeta<TAccountTitleVault, InstructionAccountInputAddress<TAccountTitleVault>>,
+    ResolvedInstructionAccountMeta<TAccountTitleTokenProgram, InstructionAccountInputAddress<TAccountTitleTokenProgram>>
+  >
 > {
   // Program address.
   const programAddressInput = config?.programAddress ?? ZIPMOTOR_PROGRAM_ADDRESS
@@ -116,17 +146,129 @@ export function getCancelOfferInstruction<
   const originalAccounts = {
     financier: { value: input.financier ?? null, isSigner: true, isWritable: true },
     lease: { value: input.lease ?? null, isSigner: false, isWritable: true },
+    titleMint: { value: input.titleMint ?? null, isSigner: false, isWritable: true },
+    titleVault: { value: input.titleVault ?? null, isSigner: false, isWritable: true },
+    titleTokenProgram: { value: input.titleTokenProgram ?? null, isSigner: false, isWritable: false },
   }
   const accounts = originalAccounts as Record<keyof typeof originalAccounts, ResolvedInstructionAccount>
 
+  // Resolve default values.
+  if (!accounts.titleTokenProgram.value) {
+    accounts.titleTokenProgram.value =
+      'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb' as Address<'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'>
+  }
+  if (!accounts.titleVault.value) {
+    accounts.titleVault.value = await getProgramDerivedAddress({
+      programAddress:
+        'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL' as Address<'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'>,
+      seeds: [
+        getAddressEncoder().encode(getAddressFromResolvedInstructionAccount('lease', accounts.lease.value)),
+        getAddressEncoder().encode(
+          getAddressFromResolvedInstructionAccount('titleTokenProgram', accounts.titleTokenProgram.value),
+        ),
+        getAddressEncoder().encode(getAddressFromResolvedInstructionAccount('titleMint', accounts.titleMint.value)),
+      ],
+    })
+  }
+
   return Object.freeze({
-    accounts: [getAccountMeta('financier', accounts.financier), getAccountMeta('lease', accounts.lease)],
+    accounts: [
+      getAccountMeta('financier', accounts.financier),
+      getAccountMeta('lease', accounts.lease),
+      getAccountMeta('titleMint', accounts.titleMint),
+      getAccountMeta('titleVault', accounts.titleVault),
+      getAccountMeta('titleTokenProgram', accounts.titleTokenProgram),
+    ],
     data: getCancelOfferInstructionDataEncoder().encode({}),
     programAddress,
   } as CancelOfferInstruction<
     TProgramAddress,
     ResolvedInstructionAccountMeta<TAccountFinancier, InstructionAccountInputAddress<TAccountFinancier>>,
-    ResolvedInstructionAccountMeta<TAccountLease, InstructionAccountInputAddress<TAccountLease>>
+    ResolvedInstructionAccountMeta<TAccountLease, InstructionAccountInputAddress<TAccountLease>>,
+    ResolvedInstructionAccountMeta<TAccountTitleMint, InstructionAccountInputAddress<TAccountTitleMint>>,
+    ResolvedInstructionAccountMeta<TAccountTitleVault, InstructionAccountInputAddress<TAccountTitleVault>>,
+    ResolvedInstructionAccountMeta<TAccountTitleTokenProgram, InstructionAccountInputAddress<TAccountTitleTokenProgram>>
+  >)
+}
+
+export type CancelOfferInput<
+  TAccountFinancier extends InstructionSignerInput = InstructionSignerInput,
+  TAccountLease extends InstructionAccountInput = InstructionAccountInput,
+  TAccountTitleMint extends InstructionAccountInput = InstructionAccountInput,
+  TAccountTitleVault extends InstructionAccountInput = InstructionAccountInput,
+  TAccountTitleTokenProgram extends InstructionAccountInput = InstructionAccountInput,
+> = {
+  financier: TAccountFinancier
+  lease: TAccountLease
+  titleMint: TAccountTitleMint
+  titleVault: TAccountTitleVault
+  titleTokenProgram?: TAccountTitleTokenProgram
+}
+
+export function getCancelOfferInstruction<
+  TAccountFinancier extends InstructionSignerInput,
+  TAccountLease extends InstructionAccountInput,
+  TAccountTitleMint extends InstructionAccountInput,
+  TAccountTitleVault extends InstructionAccountInput,
+  TAccountTitleTokenProgram extends InstructionAccountInput,
+  TProgramAddress extends Address = typeof ZIPMOTOR_PROGRAM_ADDRESS,
+>(
+  input: CancelOfferInput<
+    TAccountFinancier,
+    TAccountLease,
+    TAccountTitleMint,
+    TAccountTitleVault,
+    TAccountTitleTokenProgram
+  >,
+  config?: { programAddress?: TProgramAddress | { readonly address: TProgramAddress } },
+): CancelOfferInstruction<
+  TProgramAddress,
+  ResolvedInstructionAccountMeta<TAccountFinancier, InstructionAccountInputAddress<TAccountFinancier>>,
+  ResolvedInstructionAccountMeta<TAccountLease, InstructionAccountInputAddress<TAccountLease>>,
+  ResolvedInstructionAccountMeta<TAccountTitleMint, InstructionAccountInputAddress<TAccountTitleMint>>,
+  ResolvedInstructionAccountMeta<TAccountTitleVault, InstructionAccountInputAddress<TAccountTitleVault>>,
+  ResolvedInstructionAccountMeta<TAccountTitleTokenProgram, InstructionAccountInputAddress<TAccountTitleTokenProgram>>
+> {
+  // Program address.
+  const programAddressInput = config?.programAddress ?? ZIPMOTOR_PROGRAM_ADDRESS
+  const programAddress = typeof programAddressInput === 'string' ? programAddressInput : programAddressInput.address
+
+  // Account meta helper.
+  const getAccountMeta = getAccountMetaFactory(programAddress, 'programId')
+
+  // Original accounts.
+  const originalAccounts = {
+    financier: { value: input.financier ?? null, isSigner: true, isWritable: true },
+    lease: { value: input.lease ?? null, isSigner: false, isWritable: true },
+    titleMint: { value: input.titleMint ?? null, isSigner: false, isWritable: true },
+    titleVault: { value: input.titleVault ?? null, isSigner: false, isWritable: true },
+    titleTokenProgram: { value: input.titleTokenProgram ?? null, isSigner: false, isWritable: false },
+  }
+  const accounts = originalAccounts as Record<keyof typeof originalAccounts, ResolvedInstructionAccount>
+
+  // Resolve default values.
+  if (!accounts.titleTokenProgram.value) {
+    accounts.titleTokenProgram.value =
+      'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb' as Address<'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'>
+  }
+
+  return Object.freeze({
+    accounts: [
+      getAccountMeta('financier', accounts.financier),
+      getAccountMeta('lease', accounts.lease),
+      getAccountMeta('titleMint', accounts.titleMint),
+      getAccountMeta('titleVault', accounts.titleVault),
+      getAccountMeta('titleTokenProgram', accounts.titleTokenProgram),
+    ],
+    data: getCancelOfferInstructionDataEncoder().encode({}),
+    programAddress,
+  } as CancelOfferInstruction<
+    TProgramAddress,
+    ResolvedInstructionAccountMeta<TAccountFinancier, InstructionAccountInputAddress<TAccountFinancier>>,
+    ResolvedInstructionAccountMeta<TAccountLease, InstructionAccountInputAddress<TAccountLease>>,
+    ResolvedInstructionAccountMeta<TAccountTitleMint, InstructionAccountInputAddress<TAccountTitleMint>>,
+    ResolvedInstructionAccountMeta<TAccountTitleVault, InstructionAccountInputAddress<TAccountTitleVault>>,
+    ResolvedInstructionAccountMeta<TAccountTitleTokenProgram, InstructionAccountInputAddress<TAccountTitleTokenProgram>>
   >)
 }
 
@@ -138,6 +280,9 @@ export type ParsedCancelOfferInstruction<
   accounts: {
     financier: TAccountMetas[0]
     lease: TAccountMetas[1]
+    titleMint: TAccountMetas[2]
+    titleVault: TAccountMetas[3]
+    titleTokenProgram: TAccountMetas[4]
   }
   data: CancelOfferInstructionData
 }
@@ -145,10 +290,10 @@ export type ParsedCancelOfferInstruction<
 export function parseCancelOfferInstruction<TProgram extends string, TAccountMetas extends readonly AccountMeta[]>(
   instruction: Instruction<TProgram> & InstructionWithAccounts<TAccountMetas> & InstructionWithData<ReadonlyUint8Array>,
 ): ParsedCancelOfferInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 2) {
+  if (instruction.accounts.length < 5) {
     throw new SolanaError(SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS, {
       actualAccountMetas: instruction.accounts.length,
-      expectedAccountMetas: 2,
+      expectedAccountMetas: 5,
     })
   }
   let accountIndex = 0
@@ -159,7 +304,13 @@ export function parseCancelOfferInstruction<TProgram extends string, TAccountMet
   }
   return {
     programAddress: instruction.programAddress,
-    accounts: { financier: getNextAccount(), lease: getNextAccount() },
+    accounts: {
+      financier: getNextAccount(),
+      lease: getNextAccount(),
+      titleMint: getNextAccount(),
+      titleVault: getNextAccount(),
+      titleTokenProgram: getNextAccount(),
+    },
     data: getCancelOfferInstructionDataDecoder().decode(instruction.data),
   }
 }

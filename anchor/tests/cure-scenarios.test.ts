@@ -7,26 +7,34 @@ import {
   findRiderRecordPda,
   getAcceptLeaseInstructionAsync,
   getCloseLeaseInstruction,
+  getReclaimTitleInstructionAsync,
   getCreateLeaseInstructionAsync,
   getMarkDefaultInstruction,
   getPayInstallmentInstruction,
   getSetImmobilizedInstruction,
   LeaseStatus,
+  parseTitleReclaimedEvent,
+  ZIPMOTOR_ERROR__NOT_ACTIVE,
   ZIPMOTOR_ERROR__NOT_CLOSABLE,
   ZIPMOTOR_ERROR__NOT_LOCKABLE,
+  ZIPMOTOR_ERROR__NOT_OFFERED,
   ZIPMOTOR_ERROR__NOT_PAST_DUE,
+  ZIPMOTOR_ERROR__NOT_REPOSSESSABLE,
 } from '../src'
 import {
   createAllowedMint,
   createAta,
   ensureConfig,
   errorCode,
+  eventData,
+  findTitleVault,
   fund,
   registerFinancier,
   rpc,
   send,
   sh,
   sleep,
+  tokenAccount,
 } from './harness'
 
 // How the program treats a rider who defaults and then pays again. A late payment re-anchors
@@ -63,7 +71,14 @@ describe('cure scenarios', () => {
     const [riderRecord] = await findRiderRecordPda({ rider: rider.address })
     const terms = { price: PRICE, installment: INSTALLMENT, periodSecs, graceSecs }
     await send(
-      await getCreateLeaseInstructionAsync({ financier, rider: rider.address, mint, vinHash, ...terms }),
+      await getCreateLeaseInstructionAsync({
+        titleMint: await generateKeyPairSigner(),
+        financier,
+        rider: rider.address,
+        mint,
+        vinHash,
+        ...terms,
+      }),
       financier,
     )
     await send(
@@ -101,7 +116,12 @@ describe('cure scenarios', () => {
     const lock = () => send(getSetImmobilizedInstruction({ financier, lease, value: true }), financier)
     const unlock = () => send(getSetImmobilizedInstruction({ financier, lease, value: false }), financier)
     const close = () => send(getCloseLeaseInstruction({ financier, lease }), financier)
-    return { markDefault, pay, snap, lock, unlock, close, riderRecord }
+    const titleMint = (await fetchLease(rpc, lease)).data.titleMint
+    const reclaim = async (by = financier) =>
+      send(await getReclaimTitleInstructionAsync({ financier: by, lease, titleMint }), by)
+    const accept = async () =>
+      send(await getAcceptLeaseInstructionAsync({ rider, financier: financier.address, mint, lease, ...terms }), rider)
+    return { markDefault, pay, snap, lock, unlock, close, reclaim, accept, riderRecord, lease, titleMint }
   }
 
   // S1: a rider 3+ periods behind defaults, pays once, then anyone calls mark_default again.
@@ -130,25 +150,47 @@ describe('cure scenarios', () => {
     })
   }, 120_000)
 
-  // S3: a financier abandons a defaulted lease. Closing needs the lock cleared and a full period
-  // past due + grace, so the rider keeps a cure window; after it the close ends the lease.
-  it('S3 abandon: close a defaulted lease only unlocked and after the cure window', async () => {
-    // period 10s, grace 0: due at accept + 10, cure window ends at accept + 20. Close at ~ +14.
+  // S3: repossession. Needs a full period past due + grace, so the rider keeps a cure window.
+  // The lock may stay engaged; reclaim clears it. Then the title goes back to the financier and only close remains.
+  it('S3 repossess: reclaim_title only by the financier, after the cure window, while locked', async () => {
+    // period 10s, grace 0: due at accept + 10, cure window ends at accept + 20. Reclaim at ~ +14.
     const early = await lapsedLease(12_000, 10n, 0n)
-    expect(await errorCode(early.unlock().then(early.close))).toBe(ZIPMOTOR_ERROR__NOT_CLOSABLE)
+    expect(await errorCode(early.reclaim())).toBe(ZIPMOTOR_ERROR__NOT_REPOSSESSABLE)
 
     const t = await lapsedLease(16_000)
-    expect(await errorCode(t.close())).toBe(ZIPMOTOR_ERROR__NOT_CLOSABLE) // still immobilized
-    await t.unlock()
+    expect((await t.snap()).immobilized).toBe(true)
+    expect(await errorCode(t.close())).toBe(ZIPMOTOR_ERROR__NOT_CLOSABLE) // title still in escrow
+    expect(await errorCode(t.reclaim(caller))).toBe(2001) // ConstraintHasOne: not the financier
+
+    const [vault] = await findTitleVault(t.lease, t.titleMint)
+    const [financierTitle] = await findTitleVault(financier.address, t.titleMint)
     const before = await t.snap()
-    await t.close()
-    expect(await errorCode(t.pay())).toBe(3012) // AccountNotInitialized: the cure chance is gone
-    const r = await fetchRiderRecord(rpc, t.riderRecord)
-    expect({ defaults: r.data.defaults, late: r.data.late, onTime: r.data.onTime }).toEqual({
-      defaults: before.defaults,
-      late: before.late,
-      onTime: before.onTime,
+    const sig = await t.reclaim()
+    expect(await tokenAccount(financierTitle)).toEqual({ owner: financier.address, mint: t.titleMint, amount: 1n })
+    expect(await tokenAccount(vault)).toBeNull()
+    expect((await fetchLease(rpc, t.lease)).data).toMatchObject({
+      status: LeaseStatus.Repossessed,
+      titleInEscrow: false,
+      immobilized: false, // reclaimed while locked: the lock is cleared
     })
+    expect(parseTitleReclaimedEvent((await eventData(sig))[0])).toMatchObject({
+      lease: t.lease,
+      financier: financier.address,
+      titleMint: t.titleMint,
+    })
+
+    // Repossessed accepts nothing but close
+    expect(await errorCode(t.pay())).toBe(ZIPMOTOR_ERROR__NOT_ACTIVE)
+    expect(await errorCode(t.markDefault())).toBe(ZIPMOTOR_ERROR__NOT_ACTIVE)
+    expect(await errorCode(t.lock())).toBe(ZIPMOTOR_ERROR__NOT_ACTIVE)
+    expect(await errorCode(t.unlock())).toBe(ZIPMOTOR_ERROR__NOT_ACTIVE)
+    expect(await errorCode(t.accept())).toBe(ZIPMOTOR_ERROR__NOT_OFFERED)
+    expect(await errorCode(t.reclaim())).toBe(3012) // vault gone
+    const r = await fetchRiderRecord(rpc, t.riderRecord)
+    expect([r.data.defaults, r.data.late, r.data.onTime]).toEqual([before.defaults, before.late, before.onTime])
     expect(r.data.defaults).toBe(1)
+
+    await t.close()
+    expect((await tokenAccount(financierTitle))?.amount).toBe(1n)
   }, 120_000)
 })

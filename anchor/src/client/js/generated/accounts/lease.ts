@@ -76,6 +76,16 @@ export type Lease = {
   immobilized: boolean
   /** When create_lease ran; expire_offer may close an Offered lease after config.offer_ttl_secs. */
   offeredAt: bigint
+  /**
+   * Token-2022 mint of the bike's title token: supply 1, decimals 0, no mint or freeze
+   * authority, close authority = this lease PDA. Created by create_lease.
+   */
+  titleMint: Address
+  /**
+   * True while the token sits in the lease's vault (ATA of the lease PDA for title_mint).
+   * Set false only by claim_title (to the rider) or reclaim_title (to the financier).
+   */
+  titleInEscrow: boolean
 }
 
 export type LeaseArgs = {
@@ -99,6 +109,16 @@ export type LeaseArgs = {
   immobilized: boolean
   /** When create_lease ran; expire_offer may close an Offered lease after config.offer_ttl_secs. */
   offeredAt: number | bigint
+  /**
+   * Token-2022 mint of the bike's title token: supply 1, decimals 0, no mint or freeze
+   * authority, close authority = this lease PDA. Created by create_lease.
+   */
+  titleMint: Address | HasAddress
+  /**
+   * True while the token sits in the lease's vault (ATA of the lease PDA for title_mint).
+   * Set false only by claim_title (to the rider) or reclaim_title (to the financier).
+   */
+  titleInEscrow: boolean
 }
 
 /** Gets the encoder for {@link LeaseArgs} account data. */
@@ -120,6 +140,8 @@ export function getLeaseEncoder(): FixedSizeEncoder<LeaseArgs> {
       ['bump', getU8Encoder()],
       ['immobilized', getBooleanEncoder()],
       ['offeredAt', getI64Encoder()],
+      ['titleMint', getAddressEncoder()],
+      ['titleInEscrow', getBooleanEncoder()],
     ]),
     (value) => ({ ...value, discriminator: LEASE_DISCRIMINATOR }),
   )
@@ -143,6 +165,8 @@ export function getLeaseDecoder(): FixedSizeDecoder<Lease> {
     ['bump', getU8Decoder()],
     ['immobilized', getBooleanDecoder()],
     ['offeredAt', getI64Decoder()],
+    ['titleMint', getAddressDecoder()],
+    ['titleInEscrow', getBooleanDecoder()],
   ])
 }
 
@@ -210,5 +234,5 @@ export async function fetchAllMaybeLease(
 }
 
 export function getLeaseSize(): number {
-  return 195
+  return 228
 }

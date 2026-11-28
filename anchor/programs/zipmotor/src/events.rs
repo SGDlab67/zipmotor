@@ -16,6 +16,7 @@ pub struct LeaseOffered {
     pub installment: u64,
     pub period_secs: i64,
     pub grace_secs: i64,
+    pub title_mint: Pubkey,
 }
 
 #[event]
@@ -43,7 +44,7 @@ pub struct OfferDeclined {
     pub mint: Pubkey,
 }
 
-/// `status` is the status at close: Completed, or Defaulted for an abandoned lease.
+/// `status` is the status at close: Completed (title claimed) or Repossessed.
 #[event]
 pub struct LeaseClosed {
     pub lease: Pubkey,
@@ -103,3 +104,24 @@ pub struct ImmobilizedSet {
     pub value: bool,
 }
 
+
+/// The title token left escrow for lease.rider's associated token account.
+#[event]
+pub struct TitleClaimed {
+    pub lease: Pubkey,
+    pub rider: Pubkey,
+    pub financier: Pubkey,
+    pub mint: Pubkey,
+    pub title_mint: Pubkey,
+    pub caller: Pubkey,
+}
+
+/// The title token went back to the financier on repossession.
+#[event]
+pub struct TitleReclaimed {
+    pub lease: Pubkey,
+    pub rider: Pubkey,
+    pub financier: Pubkey,
+    pub mint: Pubkey,
+    pub title_mint: Pubkey,
+}

@@ -239,6 +239,262 @@ export type Zipmotor = {
               }
             ]
           }
+        },
+        {
+          "name": "titleMint",
+          "writable": true
+        },
+        {
+          "name": "titleVault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "lease"
+              },
+              {
+                "kind": "account",
+                "path": "titleTokenProgram"
+              },
+              {
+                "kind": "account",
+                "path": "titleMint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "titleTokenProgram",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "claimTitle",
+      "discriminator": [
+        11,
+        41,
+        203,
+        165,
+        46,
+        41,
+        27,
+        95
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "docs": [
+            "Anyone; pays for the rider's title token account if it does not exist yet. The token can",
+            "only go to lease.rider, so calling this for someone else only helps them."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "rider",
+          "relations": [
+            "lease"
+          ]
+        },
+        {
+          "name": "financier",
+          "writable": true,
+          "relations": [
+            "lease"
+          ]
+        },
+        {
+          "name": "lease",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  101,
+                  97,
+                  115,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lease.vinHash",
+                "account": "lease"
+              }
+            ]
+          }
+        },
+        {
+          "name": "titleMint",
+          "writable": true
+        },
+        {
+          "name": "titleVault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "lease"
+              },
+              {
+                "kind": "account",
+                "path": "titleTokenProgram"
+              },
+              {
+                "kind": "account",
+                "path": "titleMint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "riderTitle",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "rider"
+              },
+              {
+                "kind": "account",
+                "path": "titleTokenProgram"
+              },
+              {
+                "kind": "account",
+                "path": "titleMint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "titleTokenProgram",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "associatedTokenProgram",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
         }
       ],
       "args": []
@@ -312,7 +568,10 @@ export type Zipmotor = {
           "name": "rider"
         },
         {
-          "name": "mint"
+          "name": "mint",
+          "docs": [
+            "Payment mint (SPL Token or Token-2022). The allowlist applies to this one only."
+          ]
         },
         {
           "name": "config",
@@ -411,6 +670,84 @@ export type Zipmotor = {
           }
         },
         {
+          "name": "titleMint",
+          "docs": [
+            "Fresh keypair from the client. Becomes the bike's title token: Token-2022, decimals 0,",
+            "close authority = lease PDA. One token is minted to the vault, then the mint authority",
+            "is removed, so supply is fixed at 1. No freeze authority."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "titleVault",
+          "docs": [
+            "The lease PDA's associated token account for the title: the escrow."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "lease"
+              },
+              {
+                "kind": "account",
+                "path": "titleTokenProgram"
+              },
+              {
+                "kind": "account",
+                "path": "titleMint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "titleTokenProgram",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "associatedTokenProgram",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
           "name": "systemProgram",
           "address": "11111111111111111111111111111111"
         }
@@ -492,6 +829,71 @@ export type Zipmotor = {
               }
             ]
           }
+        },
+        {
+          "name": "titleMint",
+          "writable": true
+        },
+        {
+          "name": "titleVault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "lease"
+              },
+              {
+                "kind": "account",
+                "path": "titleTokenProgram"
+              },
+              {
+                "kind": "account",
+                "path": "titleMint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "titleTokenProgram",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
         }
       ],
       "args": []
@@ -637,6 +1039,71 @@ export type Zipmotor = {
               }
             ]
           }
+        },
+        {
+          "name": "titleMint",
+          "writable": true
+        },
+        {
+          "name": "titleVault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "lease"
+              },
+              {
+                "kind": "account",
+                "path": "titleTokenProgram"
+              },
+              {
+                "kind": "account",
+                "path": "titleMint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "titleTokenProgram",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
         }
       ],
       "args": []
@@ -860,6 +1327,183 @@ export type Zipmotor = {
         },
         {
           "name": "tokenProgram"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "reclaimTitle",
+      "discriminator": [
+        54,
+        173,
+        173,
+        88,
+        93,
+        21,
+        53,
+        225
+      ],
+      "accounts": [
+        {
+          "name": "financier",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "lease"
+          ]
+        },
+        {
+          "name": "lease",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  101,
+                  97,
+                  115,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lease.vinHash",
+                "account": "lease"
+              }
+            ]
+          }
+        },
+        {
+          "name": "titleMint",
+          "writable": true
+        },
+        {
+          "name": "titleVault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "lease"
+              },
+              {
+                "kind": "account",
+                "path": "titleTokenProgram"
+              },
+              {
+                "kind": "account",
+                "path": "titleMint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "financierTitle",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "financier"
+              },
+              {
+                "kind": "account",
+                "path": "titleTokenProgram"
+              },
+              {
+                "kind": "account",
+                "path": "titleMint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "titleTokenProgram",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "associatedTokenProgram",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
         }
       ],
       "args": []
@@ -1259,6 +1903,32 @@ export type Zipmotor = {
         35,
         229
       ]
+    },
+    {
+      "name": "titleClaimed",
+      "discriminator": [
+        91,
+        52,
+        60,
+        62,
+        89,
+        76,
+        177,
+        116
+      ]
+    },
+    {
+      "name": "titleReclaimed",
+      "discriminator": [
+        47,
+        176,
+        92,
+        48,
+        195,
+        134,
+        20,
+        108
+      ]
     }
   ],
   "errors": [
@@ -1305,7 +1975,7 @@ export type Zipmotor = {
     {
       "code": 6008,
       "name": "notClosable",
-      "msg": "Lease can only be closed when completed, or defaulted, unlocked and past the cure window"
+      "msg": "Lease can only be closed once the title has left escrow (claimed or reclaimed)"
     },
     {
       "code": 6009,
@@ -1321,6 +1991,16 @@ export type Zipmotor = {
       "code": 6011,
       "name": "notUpgradeAuthority",
       "msg": "Signer is not the program upgrade authority"
+    },
+    {
+      "code": 6012,
+      "name": "titleNotClaimable",
+      "msg": "Title can only be claimed from a completed lease that still holds it"
+    },
+    {
+      "code": 6013,
+      "name": "notRepossessable",
+      "msg": "Title can only be reclaimed from a defaulted lease past the cure window"
     }
   ],
   "types": [
@@ -1461,7 +2141,8 @@ export type Zipmotor = {
         "One lease per bike. The PDA is seeded by the VIN hash, so a second",
         "financier cannot open a lease on the same bike: `init` fails.",
         "",
-        "Layout change: `immobilized` then `offered_at` were appended (8 + 187 bytes, was 8 + 178).",
+        "Layout change: `immobilized`, `offered_at`, `title_mint`, `title_in_escrow` were appended",
+        "(8 + 220 bytes, was 8 + 178).",
         "Lease accounts written by the earlier program no longer deserialize."
       ],
       "type": {
@@ -1541,6 +2222,22 @@ export type Zipmotor = {
               "When create_lease ran; expire_offer may close an Offered lease after config.offer_ttl_secs."
             ],
             "type": "i64"
+          },
+          {
+            "name": "titleMint",
+            "docs": [
+              "Token-2022 mint of the bike's title token: supply 1, decimals 0, no mint or freeze",
+              "authority, close authority = this lease PDA. Created by create_lease."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "titleInEscrow",
+            "docs": [
+              "True while the token sits in the lease's vault (ATA of the lease PDA for title_mint).",
+              "Set false only by claim_title (to the rider) or reclaim_title (to the financier)."
+            ],
+            "type": "bool"
           }
         ]
       }
@@ -1576,7 +2273,7 @@ export type Zipmotor = {
     {
       "name": "leaseClosed",
       "docs": [
-        "`status` is the status at close: Completed, or Defaulted for an abandoned lease."
+        "`status` is the status at close: Completed (title claimed) or Repossessed."
       ],
       "type": {
         "kind": "struct",
@@ -1713,6 +2410,10 @@ export type Zipmotor = {
           {
             "name": "graceSecs",
             "type": "i64"
+          },
+          {
+            "name": "titleMint",
+            "type": "pubkey"
           }
         ]
       }
@@ -1721,7 +2422,7 @@ export type Zipmotor = {
       "name": "leaseStatus",
       "docs": [
         "Borsh stores this as a one-byte index, so variants are append-only:",
-        "Active = 0, Defaulted = 1, Completed = 2, Offered = 3."
+        "Active = 0, Defaulted = 1, Completed = 2, Offered = 3, Repossessed = 4."
       ],
       "type": {
         "kind": "enum",
@@ -1737,6 +2438,9 @@ export type Zipmotor = {
           },
           {
             "name": "offered"
+          },
+          {
+            "name": "repossessed"
           }
         ]
       }
@@ -1871,6 +2575,72 @@ export type Zipmotor = {
               "Raw sum across all mints and decimals; weigh per mint via the events, not this."
             ],
             "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "titleClaimed",
+      "docs": [
+        "The title token left escrow for lease.rider's associated token account."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "lease",
+            "type": "pubkey"
+          },
+          {
+            "name": "rider",
+            "type": "pubkey"
+          },
+          {
+            "name": "financier",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "titleMint",
+            "type": "pubkey"
+          },
+          {
+            "name": "caller",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "titleReclaimed",
+      "docs": [
+        "The title token went back to the financier on repossession."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "lease",
+            "type": "pubkey"
+          },
+          {
+            "name": "rider",
+            "type": "pubkey"
+          },
+          {
+            "name": "financier",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "titleMint",
+            "type": "pubkey"
           }
         ]
       }

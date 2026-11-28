@@ -51,6 +51,7 @@ export type LeaseOfferedEvent = {
   installment: bigint
   periodSecs: bigint
   graceSecs: bigint
+  titleMint: Address
 }
 
 export type LeaseOfferedEventArgs = {
@@ -63,6 +64,7 @@ export type LeaseOfferedEventArgs = {
   installment: number | bigint
   periodSecs: number | bigint
   graceSecs: number | bigint
+  titleMint: Address | HasAddress
 }
 
 /** Gets the encoder for {@link LeaseOfferedEventArgs} event data. */
@@ -78,6 +80,7 @@ export function getLeaseOfferedEventEncoder(): FixedSizeEncoder<LeaseOfferedEven
       ['installment', getU64Encoder()],
       ['periodSecs', getI64Encoder()],
       ['graceSecs', getI64Encoder()],
+      ['titleMint', getAddressEncoder()],
     ]),
     [getConstantEncoder(LEASE_OFFERED_EVENT_DISCRIMINATOR)],
   )
@@ -96,6 +99,7 @@ export function getLeaseOfferedEventDecoder(): FixedSizeDecoder<LeaseOfferedEven
       ['installment', getU64Decoder()],
       ['periodSecs', getI64Decoder()],
       ['graceSecs', getI64Decoder()],
+      ['titleMint', getAddressDecoder()],
     ]),
     [getConstantDecoder(LEASE_OFFERED_EVENT_DISCRIMINATOR)],
   )

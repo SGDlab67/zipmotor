@@ -17,13 +17,14 @@ import {
 
 /**
  * Borsh stores this as a one-byte index, so variants are append-only:
- * Active = 0, Defaulted = 1, Completed = 2, Offered = 3.
+ * Active = 0, Defaulted = 1, Completed = 2, Offered = 3, Repossessed = 4.
  */
 export enum LeaseStatus {
   Active,
   Defaulted,
   Completed,
   Offered,
+  Repossessed,
 }
 
 export type LeaseStatusArgs = LeaseStatus

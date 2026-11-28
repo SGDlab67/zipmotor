@@ -10,8 +10,10 @@ import {
   combineCodec,
   fixDecoderSize,
   fixEncoderSize,
+  getAddressEncoder,
   getBytesDecoder,
   getBytesEncoder,
+  getProgramDerivedAddress,
   getStructDecoder,
   getStructEncoder,
   SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS,
@@ -33,6 +35,7 @@ import {
 } from '@solana/kit'
 import {
   getAccountMetaFactory,
+  getAddressFromResolvedInstructionAccount,
   type InstructionAccountInput,
   type InstructionAccountInputAddress,
   type InstructionSignerInput,
@@ -54,6 +57,9 @@ export type ExpireOfferInstruction<
   TAccountConfig extends string | AccountMeta<string> = string,
   TAccountFinancier extends string | AccountMeta<string> = string,
   TAccountLease extends string | AccountMeta<string> = string,
+  TAccountTitleMint extends string | AccountMeta<string> = string,
+  TAccountTitleVault extends string | AccountMeta<string> = string,
+  TAccountTitleTokenProgram extends string | AccountMeta<string> = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb',
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -65,6 +71,9 @@ export type ExpireOfferInstruction<
       TAccountConfig extends string ? ReadonlyAccount<TAccountConfig> : TAccountConfig,
       TAccountFinancier extends string ? WritableAccount<TAccountFinancier> : TAccountFinancier,
       TAccountLease extends string ? WritableAccount<TAccountLease> : TAccountLease,
+      TAccountTitleMint extends string ? WritableAccount<TAccountTitleMint> : TAccountTitleMint,
+      TAccountTitleVault extends string ? WritableAccount<TAccountTitleVault> : TAccountTitleVault,
+      TAccountTitleTokenProgram extends string ? ReadonlyAccount<TAccountTitleTokenProgram> : TAccountTitleTokenProgram,
       ...TRemainingAccounts,
     ]
   >
@@ -96,12 +105,18 @@ export type ExpireOfferAsyncInput<
   TAccountConfig extends InstructionAccountInput = InstructionAccountInput,
   TAccountFinancier extends InstructionAccountInput = InstructionAccountInput,
   TAccountLease extends InstructionAccountInput = InstructionAccountInput,
+  TAccountTitleMint extends InstructionAccountInput = InstructionAccountInput,
+  TAccountTitleVault extends InstructionAccountInput = InstructionAccountInput,
+  TAccountTitleTokenProgram extends InstructionAccountInput = InstructionAccountInput,
 > = {
   /** Anyone. Gains nothing but the freed VIN; rent goes to the financier who paid it. */
   caller: TAccountCaller
   config?: TAccountConfig
   financier: TAccountFinancier
   lease: TAccountLease
+  titleMint: TAccountTitleMint
+  titleVault?: TAccountTitleVault
+  titleTokenProgram?: TAccountTitleTokenProgram
 }
 
 export async function getExpireOfferInstructionAsync<
@@ -109,9 +124,20 @@ export async function getExpireOfferInstructionAsync<
   TAccountConfig extends InstructionAccountInput,
   TAccountFinancier extends InstructionAccountInput,
   TAccountLease extends InstructionAccountInput,
+  TAccountTitleMint extends InstructionAccountInput,
+  TAccountTitleVault extends InstructionAccountInput,
+  TAccountTitleTokenProgram extends InstructionAccountInput,
   TProgramAddress extends Address = typeof ZIPMOTOR_PROGRAM_ADDRESS,
 >(
-  input: ExpireOfferAsyncInput<TAccountCaller, TAccountConfig, TAccountFinancier, TAccountLease>,
+  input: ExpireOfferAsyncInput<
+    TAccountCaller,
+    TAccountConfig,
+    TAccountFinancier,
+    TAccountLease,
+    TAccountTitleMint,
+    TAccountTitleVault,
+    TAccountTitleTokenProgram
+  >,
   config?: { programAddress?: TProgramAddress | { readonly address: TProgramAddress } },
 ): Promise<
   ExpireOfferInstruction<
@@ -119,7 +145,10 @@ export async function getExpireOfferInstructionAsync<
     ResolvedInstructionAccountMeta<TAccountCaller, InstructionAccountInputAddress<TAccountCaller>>,
     ResolvedInstructionAccountMeta<TAccountConfig, InstructionAccountInputAddress<TAccountConfig>>,
     ResolvedInstructionAccountMeta<TAccountFinancier, InstructionAccountInputAddress<TAccountFinancier>>,
-    ResolvedInstructionAccountMeta<TAccountLease, InstructionAccountInputAddress<TAccountLease>>
+    ResolvedInstructionAccountMeta<TAccountLease, InstructionAccountInputAddress<TAccountLease>>,
+    ResolvedInstructionAccountMeta<TAccountTitleMint, InstructionAccountInputAddress<TAccountTitleMint>>,
+    ResolvedInstructionAccountMeta<TAccountTitleVault, InstructionAccountInputAddress<TAccountTitleVault>>,
+    ResolvedInstructionAccountMeta<TAccountTitleTokenProgram, InstructionAccountInputAddress<TAccountTitleTokenProgram>>
   >
 > {
   // Program address.
@@ -135,12 +164,32 @@ export async function getExpireOfferInstructionAsync<
     config: { value: input.config ?? null, isSigner: false, isWritable: false },
     financier: { value: input.financier ?? null, isSigner: false, isWritable: true },
     lease: { value: input.lease ?? null, isSigner: false, isWritable: true },
+    titleMint: { value: input.titleMint ?? null, isSigner: false, isWritable: true },
+    titleVault: { value: input.titleVault ?? null, isSigner: false, isWritable: true },
+    titleTokenProgram: { value: input.titleTokenProgram ?? null, isSigner: false, isWritable: false },
   }
   const accounts = originalAccounts as Record<keyof typeof originalAccounts, ResolvedInstructionAccount>
 
   // Resolve default values.
   if (!accounts.config.value) {
     accounts.config.value = await findConfigPda({ programAddress })
+  }
+  if (!accounts.titleTokenProgram.value) {
+    accounts.titleTokenProgram.value =
+      'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb' as Address<'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'>
+  }
+  if (!accounts.titleVault.value) {
+    accounts.titleVault.value = await getProgramDerivedAddress({
+      programAddress:
+        'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL' as Address<'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'>,
+      seeds: [
+        getAddressEncoder().encode(getAddressFromResolvedInstructionAccount('lease', accounts.lease.value)),
+        getAddressEncoder().encode(
+          getAddressFromResolvedInstructionAccount('titleTokenProgram', accounts.titleTokenProgram.value),
+        ),
+        getAddressEncoder().encode(getAddressFromResolvedInstructionAccount('titleMint', accounts.titleMint.value)),
+      ],
+    })
   }
 
   return Object.freeze({
@@ -149,6 +198,9 @@ export async function getExpireOfferInstructionAsync<
       getAccountMeta('config', accounts.config),
       getAccountMeta('financier', accounts.financier),
       getAccountMeta('lease', accounts.lease),
+      getAccountMeta('titleMint', accounts.titleMint),
+      getAccountMeta('titleVault', accounts.titleVault),
+      getAccountMeta('titleTokenProgram', accounts.titleTokenProgram),
     ],
     data: getExpireOfferInstructionDataEncoder().encode({}),
     programAddress,
@@ -157,7 +209,10 @@ export async function getExpireOfferInstructionAsync<
     ResolvedInstructionAccountMeta<TAccountCaller, InstructionAccountInputAddress<TAccountCaller>>,
     ResolvedInstructionAccountMeta<TAccountConfig, InstructionAccountInputAddress<TAccountConfig>>,
     ResolvedInstructionAccountMeta<TAccountFinancier, InstructionAccountInputAddress<TAccountFinancier>>,
-    ResolvedInstructionAccountMeta<TAccountLease, InstructionAccountInputAddress<TAccountLease>>
+    ResolvedInstructionAccountMeta<TAccountLease, InstructionAccountInputAddress<TAccountLease>>,
+    ResolvedInstructionAccountMeta<TAccountTitleMint, InstructionAccountInputAddress<TAccountTitleMint>>,
+    ResolvedInstructionAccountMeta<TAccountTitleVault, InstructionAccountInputAddress<TAccountTitleVault>>,
+    ResolvedInstructionAccountMeta<TAccountTitleTokenProgram, InstructionAccountInputAddress<TAccountTitleTokenProgram>>
   >)
 }
 
@@ -166,12 +221,18 @@ export type ExpireOfferInput<
   TAccountConfig extends InstructionAccountInput = InstructionAccountInput,
   TAccountFinancier extends InstructionAccountInput = InstructionAccountInput,
   TAccountLease extends InstructionAccountInput = InstructionAccountInput,
+  TAccountTitleMint extends InstructionAccountInput = InstructionAccountInput,
+  TAccountTitleVault extends InstructionAccountInput = InstructionAccountInput,
+  TAccountTitleTokenProgram extends InstructionAccountInput = InstructionAccountInput,
 > = {
   /** Anyone. Gains nothing but the freed VIN; rent goes to the financier who paid it. */
   caller: TAccountCaller
   config: TAccountConfig
   financier: TAccountFinancier
   lease: TAccountLease
+  titleMint: TAccountTitleMint
+  titleVault: TAccountTitleVault
+  titleTokenProgram?: TAccountTitleTokenProgram
 }
 
 export function getExpireOfferInstruction<
@@ -179,16 +240,30 @@ export function getExpireOfferInstruction<
   TAccountConfig extends InstructionAccountInput,
   TAccountFinancier extends InstructionAccountInput,
   TAccountLease extends InstructionAccountInput,
+  TAccountTitleMint extends InstructionAccountInput,
+  TAccountTitleVault extends InstructionAccountInput,
+  TAccountTitleTokenProgram extends InstructionAccountInput,
   TProgramAddress extends Address = typeof ZIPMOTOR_PROGRAM_ADDRESS,
 >(
-  input: ExpireOfferInput<TAccountCaller, TAccountConfig, TAccountFinancier, TAccountLease>,
+  input: ExpireOfferInput<
+    TAccountCaller,
+    TAccountConfig,
+    TAccountFinancier,
+    TAccountLease,
+    TAccountTitleMint,
+    TAccountTitleVault,
+    TAccountTitleTokenProgram
+  >,
   config?: { programAddress?: TProgramAddress | { readonly address: TProgramAddress } },
 ): ExpireOfferInstruction<
   TProgramAddress,
   ResolvedInstructionAccountMeta<TAccountCaller, InstructionAccountInputAddress<TAccountCaller>>,
   ResolvedInstructionAccountMeta<TAccountConfig, InstructionAccountInputAddress<TAccountConfig>>,
   ResolvedInstructionAccountMeta<TAccountFinancier, InstructionAccountInputAddress<TAccountFinancier>>,
-  ResolvedInstructionAccountMeta<TAccountLease, InstructionAccountInputAddress<TAccountLease>>
+  ResolvedInstructionAccountMeta<TAccountLease, InstructionAccountInputAddress<TAccountLease>>,
+  ResolvedInstructionAccountMeta<TAccountTitleMint, InstructionAccountInputAddress<TAccountTitleMint>>,
+  ResolvedInstructionAccountMeta<TAccountTitleVault, InstructionAccountInputAddress<TAccountTitleVault>>,
+  ResolvedInstructionAccountMeta<TAccountTitleTokenProgram, InstructionAccountInputAddress<TAccountTitleTokenProgram>>
 > {
   // Program address.
   const programAddressInput = config?.programAddress ?? ZIPMOTOR_PROGRAM_ADDRESS
@@ -203,8 +278,17 @@ export function getExpireOfferInstruction<
     config: { value: input.config ?? null, isSigner: false, isWritable: false },
     financier: { value: input.financier ?? null, isSigner: false, isWritable: true },
     lease: { value: input.lease ?? null, isSigner: false, isWritable: true },
+    titleMint: { value: input.titleMint ?? null, isSigner: false, isWritable: true },
+    titleVault: { value: input.titleVault ?? null, isSigner: false, isWritable: true },
+    titleTokenProgram: { value: input.titleTokenProgram ?? null, isSigner: false, isWritable: false },
   }
   const accounts = originalAccounts as Record<keyof typeof originalAccounts, ResolvedInstructionAccount>
+
+  // Resolve default values.
+  if (!accounts.titleTokenProgram.value) {
+    accounts.titleTokenProgram.value =
+      'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb' as Address<'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'>
+  }
 
   return Object.freeze({
     accounts: [
@@ -212,6 +296,9 @@ export function getExpireOfferInstruction<
       getAccountMeta('config', accounts.config),
       getAccountMeta('financier', accounts.financier),
       getAccountMeta('lease', accounts.lease),
+      getAccountMeta('titleMint', accounts.titleMint),
+      getAccountMeta('titleVault', accounts.titleVault),
+      getAccountMeta('titleTokenProgram', accounts.titleTokenProgram),
     ],
     data: getExpireOfferInstructionDataEncoder().encode({}),
     programAddress,
@@ -220,7 +307,10 @@ export function getExpireOfferInstruction<
     ResolvedInstructionAccountMeta<TAccountCaller, InstructionAccountInputAddress<TAccountCaller>>,
     ResolvedInstructionAccountMeta<TAccountConfig, InstructionAccountInputAddress<TAccountConfig>>,
     ResolvedInstructionAccountMeta<TAccountFinancier, InstructionAccountInputAddress<TAccountFinancier>>,
-    ResolvedInstructionAccountMeta<TAccountLease, InstructionAccountInputAddress<TAccountLease>>
+    ResolvedInstructionAccountMeta<TAccountLease, InstructionAccountInputAddress<TAccountLease>>,
+    ResolvedInstructionAccountMeta<TAccountTitleMint, InstructionAccountInputAddress<TAccountTitleMint>>,
+    ResolvedInstructionAccountMeta<TAccountTitleVault, InstructionAccountInputAddress<TAccountTitleVault>>,
+    ResolvedInstructionAccountMeta<TAccountTitleTokenProgram, InstructionAccountInputAddress<TAccountTitleTokenProgram>>
   >)
 }
 
@@ -235,6 +325,9 @@ export type ParsedExpireOfferInstruction<
     config: TAccountMetas[1]
     financier: TAccountMetas[2]
     lease: TAccountMetas[3]
+    titleMint: TAccountMetas[4]
+    titleVault: TAccountMetas[5]
+    titleTokenProgram: TAccountMetas[6]
   }
   data: ExpireOfferInstructionData
 }
@@ -242,10 +335,10 @@ export type ParsedExpireOfferInstruction<
 export function parseExpireOfferInstruction<TProgram extends string, TAccountMetas extends readonly AccountMeta[]>(
   instruction: Instruction<TProgram> & InstructionWithAccounts<TAccountMetas> & InstructionWithData<ReadonlyUint8Array>,
 ): ParsedExpireOfferInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 4) {
+  if (instruction.accounts.length < 7) {
     throw new SolanaError(SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS, {
       actualAccountMetas: instruction.accounts.length,
-      expectedAccountMetas: 4,
+      expectedAccountMetas: 7,
     })
   }
   let accountIndex = 0
@@ -261,6 +354,9 @@ export function parseExpireOfferInstruction<TProgram extends string, TAccountMet
       config: getNextAccount(),
       financier: getNextAccount(),
       lease: getNextAccount(),
+      titleMint: getNextAccount(),
+      titleVault: getNextAccount(),
+      titleTokenProgram: getNextAccount(),
     },
     data: getExpireOfferInstructionDataDecoder().decode(instruction.data),
   }

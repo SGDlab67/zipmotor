@@ -9,6 +9,7 @@ import {
   createSolanaRpc,
   createSolanaRpcSubscriptions,
   createTransactionMessage,
+  generateKeyPairSigner,
   getSignatureFromTransaction,
   pipe,
   sendAndConfirmTransactionFactory,
@@ -30,10 +31,13 @@ import {
   findConfigPda,
   getAcceptLeaseInstructionAsync,
   getAllowMintInstructionAsync,
-  getCancelOfferInstruction,
+  getCancelOfferInstructionAsync,
+  getClaimTitleInstructionAsync,
+  getCloseLeaseInstruction,
   getCreateLeaseInstructionAsync,
   getMarkDefaultInstruction,
   getPayInstallmentInstruction,
+  getReclaimTitleInstructionAsync,
   getRegisterFinancierInstructionAsync,
   getSetImmobilizedInstruction,
   LeaseStatus,
@@ -96,7 +100,7 @@ async function newKey(name: string) {
   return createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(file, 'utf8'))))
 }
 
-it('devnet demo: offer, accept, pay x2; default, immobilize, cure; cancel an offer', async () => {
+it('devnet demo: offer with title, pay off, claim title; default, cure; repossess; cancel an offer', async () => {
   mkdirSync(keysDir, { recursive: true })
   const [financier, rider, caller] = [await newKey('financier'), await newKey('rider'), await newKey('caller')]
   console.log(`keys in ${keysDir}\nfinancier ${financier.address}\nrider ${rider.address}`)
@@ -133,7 +137,14 @@ it('devnet demo: offer, accept, pay x2; default, immobilize, cure; cancel an off
     const vinHash = vin()
     await send(
       `create_lease ${name} (offer)`,
-      await getCreateLeaseInstructionAsync({ financier, rider: rider.address, mint, vinHash, ...terms }),
+      await getCreateLeaseInstructionAsync({
+        titleMint: await generateKeyPairSigner(),
+        financier,
+        rider: rider.address,
+        mint,
+        vinHash,
+        ...terms,
+      }),
       financier,
     )
     return (await findLeasePda({ vinHash }))[0]
@@ -152,27 +163,59 @@ it('devnet demo: offer, accept, pay x2; default, immobilize, cure; cancel an off
     )
   const record = async () => show((await fetchRiderRecord(rpc, riderRecord)).data)
 
-  // 1. lease A: offered (rider record not created), accepted by the rider, two on-time payments
+  const titleOf = async (lease: Address) => (await fetchLease(rpc, lease)).data.titleMint
+  // How many title tokens `owner` holds for this title mint (0 or 1).
+  const titles = async (owner: Address, titleMint: Address) => {
+    const { value } = await rpc
+      .getTokenAccountsByOwner(owner, { mint: titleMint }, { commitment: 'confirmed', encoding: 'jsonParsed' })
+      .send()
+    return value.reduce((n, a) => n + Number(a.account.data.parsed.info.tokenAmount.amount), 0)
+  }
+
+  // 1. lease A: offered (title token minted into the lease's escrow vault; rider record not
+  //    created), accepted by the rider, paid off, title claimed by the rider, lease closed
   const leaseA = await offer('A')
+  const titleA = await titleOf(leaseA)
   console.log('lease A offered', show((await fetchLease(rpc, leaseA)).data))
+  console.log(
+    `title token ${titleA}: lease escrow holds ${await titles(leaseA, titleA)}, rider holds ${await titles(rider.address, titleA)}`,
+  )
   await accept('A', leaseA)
   console.log('lease A accepted', show((await fetchLease(rpc, leaseA)).data), 'rider record', await record())
-  for (const n of [1, 2]) {
+  for (const n of [1, 2, 3]) {
     await pay(`pay_installment A #${n}`, leaseA)
     console.log(`after payment ${n}: lease`, show((await fetchLease(rpc, leaseA)).data), 'rider record', await record())
   }
-  const a = (await fetchLease(rpc, leaseA)).data
-  expect(a.paid).toBe(INSTALLMENT * 2n)
-  expect(a.status).toBe(LeaseStatus.Active)
+  expect((await fetchLease(rpc, leaseA)).data.status).toBe(LeaseStatus.Completed)
+  await send(
+    'claim_title A',
+    await getClaimTitleInstructionAsync({
+      caller: rider,
+      rider: rider.address,
+      financier: financier.address,
+      lease: leaseA,
+      titleMint: titleA,
+    }),
+    rider,
+  )
+  console.log(
+    `title claimed: lease escrow holds ${await titles(leaseA, titleA)}, rider holds ${await titles(rider.address, titleA)}`,
+  )
+  expect(await titles(rider.address, titleA)).toBe(1)
+  await send('close_lease A', getCloseLeaseInstruction({ financier, lease: leaseA }), financier)
+  console.log('lease A closed: VIN free, the rider keeps the title token')
 
-  // 2. lease B: accepted, never paid. mark_default is rejected until due + grace passes
+  // 2. leases B and D: accepted, never paid. mark_default is rejected until due + grace passes
   const leaseB = await offer('B')
   await accept('B', leaseB)
+  const leaseD = await offer('D')
+  await accept('D', leaseD)
+  const acceptedD = Date.now()
   const mark = getMarkDefaultInstruction({ caller, lease: leaseB, riderRecord })
   await expect(send('mark_default B (too early, should fail)', mark, caller)).rejects.toThrow()
   console.log('mark_default before due+grace: rejected as expected')
   const wait = Number(PERIOD + GRACE) + 8
-  console.log(`waiting ${wait}s for lease B to pass due + grace...`)
+  console.log(`waiting ${wait}s for leases B and D to pass due + grace...`)
   await sleep(wait * 1000)
   await send('mark_default B', mark, caller)
   await send(
@@ -186,20 +229,48 @@ it('devnet demo: offer, accept, pay x2; default, immobilize, cure; cancel an off
   expect(b.immobilized).toBe(true)
   expect((await fetchRiderRecord(rpc, riderRecord)).data.defaults).toBe(1)
 
-  // 3. the rider cures B with a late payment: Active again, lock signal cleared
+  // 3. the rider cures B with a late payment: Active again, lock signal cleared, title stays in escrow
   await pay('pay_installment B (late, cures)', leaseB)
   b = (await fetchLease(rpc, leaseB)).data
-  const r = (await fetchRiderRecord(rpc, riderRecord)).data
-  console.log('lease B cured', show(b), 'rider record', show(r))
+  console.log('lease B cured', show(b), 'rider record', await record())
   expect(b.status).toBe(LeaseStatus.Active)
   expect(b.immobilized).toBe(false)
-  expect(r).toMatchObject({ onTime: 2, late: 1, defaults: 1 })
 
-  // 4. lease C: offered, then withdrawn by the financier before the rider accepts
+  // 4. lease D is never cured: defaulted, then after the cure window (one more period) the
+  //    financier repossesses: the title token goes back to the financier, the lease is closed
+  await send('mark_default D', getMarkDefaultInstruction({ caller, lease: leaseD, riderRecord }), caller)
+  const cureEnd = acceptedD + Number(PERIOD + GRACE + PERIOD) * 1000 + 8000
+  const left = Math.max(0, Math.ceil((cureEnd - Date.now()) / 1000))
+  console.log(`waiting ${left}s for lease D's cure window to pass...`)
+  await sleep(left * 1000)
+  const titleD = await titleOf(leaseD)
+  await send(
+    'reclaim_title D',
+    await getReclaimTitleInstructionAsync({ financier, lease: leaseD, titleMint: titleD }),
+    financier,
+  )
+  const d = (await fetchLease(rpc, leaseD)).data
+  console.log('lease D repossessed', show(d), `financier holds ${await titles(financier.address, titleD)} title token`)
+  expect(d.status).toBe(LeaseStatus.Repossessed)
+  expect(await titles(financier.address, titleD)).toBe(1)
+  await send('close_lease D', getCloseLeaseInstruction({ financier, lease: leaseD }), financier)
+  const r = (await fetchRiderRecord(rpc, riderRecord)).data
+  console.log('rider record', show(r))
+  expect(r).toMatchObject({ onTime: 3, late: 1, defaults: 2, leasesCompleted: 1 })
+
+  // 5. lease C: offered, then withdrawn by the financier before the rider accepts
   const leaseC = await offer('C')
-  await send('cancel_offer C', getCancelOfferInstruction({ financier, lease: leaseC }), financier)
+  const titleC = await titleOf(leaseC)
+  await send(
+    'cancel_offer C',
+    await getCancelOfferInstructionAsync({ financier, lease: leaseC, titleMint: titleC }),
+    financier,
+  )
   expect((await fetchMaybeLease(rpc, leaseC)).exists).toBe(false)
-  console.log('lease C cancelled: account closed, rent back to the financier, VIN free')
+  expect((await rpc.getAccountInfo(titleC).send()).value).toBeNull()
+  console.log(
+    'lease C cancelled: title burned; lease, vault and title mint closed; all rent back to the financier; VIN free',
+  )
 
   console.log('\nSignatures:')
   for (const [l, s] of sigs) console.log(`${l}\n  ${s}\n  https://explorer.solana.com/tx/${s}?${explorerCluster}`)

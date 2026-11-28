@@ -8,10 +8,11 @@ import {
   findLeasePda,
   findRiderRecordPda,
   getAcceptLeaseInstructionAsync,
-  getCancelOfferInstruction,
+  getCancelOfferInstructionAsync,
+  getClaimTitleInstructionAsync,
   getCloseLeaseInstruction,
   getCreateLeaseInstructionAsync,
-  getDeclineOfferInstruction,
+  getDeclineOfferInstructionAsync,
   getMarkDefaultInstruction,
   getPayInstallmentInstruction,
   getRiderRecordSize,
@@ -24,6 +25,7 @@ import {
   parseLeaseOfferedEvent,
   parseOfferCancelledEvent,
   parseOfferDeclinedEvent,
+  parseTitleClaimedEvent,
   ZIPMOTOR_ERROR__ALREADY_COMPLETED,
   ZIPMOTOR_ERROR__INVALID_TERMS,
   ZIPMOTOR_ERROR__NOT_ACTIVE,
@@ -32,9 +34,14 @@ import {
   ZIPMOTOR_ERROR__NOT_OFFERED,
   ZIPMOTOR_ERROR__NOT_PAST_DUE,
   ZIPMOTOR_ERROR__TERMS_MISMATCH,
+  ZIPMOTOR_ERROR__TITLE_NOT_CLAIMABLE,
 } from '../src'
 import {
   allowMint,
+  balances,
+  findTitleVault,
+  mintInfo,
+  tokenAccount,
   createAllowedMint,
   createAta,
   createMint,
@@ -91,7 +98,17 @@ describe('zipmotor', () => {
   }, 180_000)
 
   const offer = async (vinHash: Uint8Array, to: Address = rider.address, by = financier, terms = TERMS) =>
-    send(await getCreateLeaseInstructionAsync({ financier: by, rider: to, mint, vinHash, ...terms }), by)
+    send(
+      await getCreateLeaseInstructionAsync({
+        titleMint: await generateKeyPairSigner(),
+        financier: by,
+        rider: to,
+        mint,
+        vinHash,
+        ...terms,
+      }),
+      by,
+    )
   const accept = async (
     lease: Address,
     opts: { signer?: KeyPairSigner; mint?: Address; terms?: typeof TERMS } = {},
@@ -115,6 +132,28 @@ describe('zipmotor', () => {
     )
   const lock = (lease: Address, value: boolean, by = financier) =>
     send(getSetImmobilizedInstruction({ financier: by, lease, value }), by)
+  const claim = async (lease: Address, caller: KeyPairSigner) =>
+    send(
+      await getClaimTitleInstructionAsync({
+        caller,
+        rider: rider.address,
+        financier: financier.address,
+        lease,
+        titleMint: await titleOf(lease),
+      }),
+      caller,
+    )
+  const titleOf = async (lease: Address) => (await fetchLease(rpc, lease)).data.titleMint
+  const cancelIx = async (by: KeyPairSigner, lease: Address, titleMint?: Address) =>
+    getCancelOfferInstructionAsync({ financier: by, lease, titleMint: titleMint ?? (await titleOf(lease)) })
+  const declineIx = async (by: KeyPairSigner, f: Address, lease: Address, titleMint?: Address) =>
+    getDeclineOfferInstructionAsync({ rider: by, financier: f, lease, titleMint: titleMint ?? (await titleOf(lease)) })
+  // lamports held by a lease and its title mint and vault: what an unwind must return
+  const heldByLease = async (lease: Address) => {
+    const titleMint = await titleOf(lease)
+    const [vault] = await findTitleVault(lease, titleMint)
+    return { titleMint, vault, rent: await balances(lease, titleMint, vault) }
+  }
 
   it('offers a lease without writing anything for the rider', async () => {
     const sig = await offer(vinA)
@@ -128,6 +167,17 @@ describe('zipmotor', () => {
       immobilized: false,
     })
     expect((await fetchMaybeRiderRecord(rpc, riderRecord)).exists).toBe(false)
+    // sizes and cost of an offer: lease + title mint (MintCloseAuthority) + vault (ImmutableOwner)
+    const [vault] = await findTitleVault(leaseA, l.data.titleMint)
+    const space = async (a: Address) => (await rpc.getAccountInfo(a, { encoding: 'base64' }).send()).value!.space
+    expect([await space(leaseA), await space(l.data.titleMint), await space(vault)]).toEqual([228n, 202n, 170n])
+    const tx = await rpc
+      .getTransaction(sig, { commitment: 'confirmed', encoding: 'json', maxSupportedTransactionVersion: 0 })
+      .send()
+    console.log(
+      `create_lease: ${tx?.meta?.computeUnitsConsumed} CU, rent ${await balances(leaseA, l.data.titleMint, vault)} lamports`,
+    )
+    expect(tx?.meta?.computeUnitsConsumed).toBeLessThan(200_000n)
     const ev = parseLeaseOfferedEvent((await eventData(sig))[0])
     expect(ev).toMatchObject({ lease: leaseA, financier: financier.address, rider: rider.address, mint, price: PRICE })
   }, 60_000)
@@ -188,6 +238,16 @@ describe('zipmotor', () => {
     expect(before - (await rpc.getBalance(rider.address).send()).value).toBeGreaterThanOrEqual(rent)
   }, 60_000)
 
+  it('title minted at offer: supply 1 in the vault, no mint or freeze authority, lease PDA is close authority', async () => {
+    const titleMint = await titleOf(leaseA)
+    const [vault] = await findTitleVault(leaseA, titleMint)
+    expect(await tokenAccount(vault)).toEqual({ owner: leaseA, mint: titleMint, amount: 1n })
+    const m = await mintInfo(titleMint)
+    expect(m).toMatchObject({ supply: 1n, decimals: 0, mintAuthority: null, freezeAuthority: null })
+    expect(m?.extensions).toEqual([{ extension: 'mintCloseAuthority', state: { closeAuthority: leaseA } }])
+    expect((await fetchLease(rpc, leaseA)).data.titleInEscrow).toBe(true)
+  }, 60_000)
+
   it('records an on-time payment and emits InstallmentPaid with financier and mint', async () => {
     const due = (await fetchLease(rpc, leaseA)).data.nextDueTs
     const sig = await pay(leaseA)
@@ -219,9 +279,23 @@ describe('zipmotor', () => {
 
   it('rejects a double accept and cancelling an accepted lease', async () => {
     expect(await errorCode(accept(leaseA))).toBe(ZIPMOTOR_ERROR__NOT_OFFERED)
-    expect(await errorCode(send(getCancelOfferInstruction({ financier, lease: leaseA }), financier))).toBe(
-      ZIPMOTOR_ERROR__NOT_OFFERED,
-    )
+    expect(await errorCode(send(await cancelIx(financier, leaseA), financier))).toBe(ZIPMOTOR_ERROR__NOT_OFFERED)
+  }, 60_000)
+
+  it('donations cannot block an unwind: no extra title tokens can exist, donated SOL goes to the financier', async () => {
+    const vinX = vin()
+    await offer(vinX)
+    const [leaseX] = await findLeasePda({ vinHash: vinX })
+    const { titleMint, vault, rent } = await heldByLease(leaseX)
+    // nobody can mint a second title token, not even into the vault
+    expect(() => sh(`spl-token mint ${titleMint} 1 ${vault}`)).toThrow()
+    sh(`solana transfer ${vault} 0.01 --allow-unfunded-recipient`)
+    sh(`solana transfer ${titleMint} 0.01 --allow-unfunded-recipient`)
+    expect((await tokenAccount(vault))?.amount).toBe(1n)
+    const before = await balances(financier.address)
+    await send(await cancelIx(financier, leaseX), financier)
+    expect(await balances(leaseX, titleMint, vault)).toBe(0n)
+    expect((await balances(financier.address)) - before).toBe(rent + 20_000_000n - 5000n)
   }, 60_000)
 
   it('rejects pay, mark_default and lock on an Offered lease once the record exists', async () => {
@@ -233,21 +307,21 @@ describe('zipmotor', () => {
       ZIPMOTOR_ERROR__NOT_ACTIVE,
     )
     expect(await errorCode(lock(leaseC, true))).toBe(ZIPMOTOR_ERROR__NOT_LOCKABLE)
-    await send(getCancelOfferInstruction({ financier, lease: leaseC }), financier)
+    await send(await cancelIx(financier, leaseC), financier)
   }, 60_000)
 
-  it('cancel_offer: only the financier, closes the account, refunds rent, frees the VIN', async () => {
+  it('cancel_offer: only the financier, burns the title, closes lease, vault and mint, refunds all rent, frees the VIN', async () => {
     const vinD = vin()
     await offer(vinD)
     const [leaseD] = await findLeasePda({ vinHash: vinD })
-    expect(await errorCode(send(getCancelOfferInstruction({ financier: rival, lease: leaseD }), rival))).toBe(
-      CONSTRAINT_HAS_ONE,
-    )
-    const leaseRent = (await rpc.getBalance(leaseD).send()).value
-    const before = (await rpc.getBalance(financier.address).send()).value
-    const sig = await send(getCancelOfferInstruction({ financier, lease: leaseD }), financier)
+    expect(await errorCode(send(await cancelIx(rival, leaseD), rival))).toBe(CONSTRAINT_HAS_ONE)
+    const held = await heldByLease(leaseD)
+    const before = await balances(financier.address)
+    const sig = await send(await cancelIx(financier, leaseD), financier)
     expect((await fetchMaybeLease(rpc, leaseD)).exists).toBe(false)
-    expect((await rpc.getBalance(financier.address).send()).value - before).toBe(leaseRent - 5000n)
+    // lease, vault and title mint all closed, every lamport back to the financier
+    expect(await balances(leaseD, held.titleMint, held.vault)).toBe(0n)
+    expect((await balances(financier.address)) - before).toBe(held.rent - 5000n)
     expect(parseOfferCancelledEvent((await eventData(sig))[0])).toMatchObject({
       lease: leaseD,
       financier: financier.address,
@@ -316,7 +390,7 @@ describe('zipmotor', () => {
     expect((await fetchMaybeRiderRecord(rpc, strangerRecord)).exists).toBe(false)
   }, 60_000)
 
-  it('close_lease: financier only, Active rejected, Completed closes and refunds rent', async () => {
+  it('payoff: close blocked while the title is in escrow; anyone can claim it for the rider; then close', async () => {
     // an Active lease (fresh offer, accepted) cannot be closed, by anyone
     const vinE = vin()
     await offer(vinE)
@@ -326,18 +400,54 @@ describe('zipmotor', () => {
       ZIPMOTOR_ERROR__NOT_CLOSABLE,
     )
     // decline after accept is rejected too
-    expect(
-      await errorCode(send(getDeclineOfferInstruction({ rider, financier: financier.address, lease: leaseE }), rider)),
-    ).toBe(ZIPMOTOR_ERROR__NOT_OFFERED)
+    expect(await errorCode(send(await declineIx(rider, financier.address, leaseE), rider))).toBe(
+      ZIPMOTOR_ERROR__NOT_OFFERED,
+    )
 
     expect(await errorCode(send(getCloseLeaseInstruction({ financier: rival, lease: leaseA }), rival))).toBe(
       CONSTRAINT_HAS_ONE,
     )
+    // Completed but the title is still in escrow: close is blocked until it is claimed
+    expect(await errorCode(send(getCloseLeaseInstruction({ financier, lease: leaseA }), financier))).toBe(
+      ZIPMOTOR_ERROR__NOT_CLOSABLE,
+    )
+    // claim before Completed is rejected (lease E is Active)
+    expect(await errorCode(claim(leaseE, rival))).toBe(ZIPMOTOR_ERROR__TITLE_NOT_CLAIMABLE)
+
+    // a third party claims and pays the token account rent; the token still goes to the rider
+    const titleMint = await titleOf(leaseA)
+    const [vault] = await findTitleVault(leaseA, titleMint)
+    const [riderTitle] = await findTitleVault(rider.address, titleMint)
+    // someone pre-creates the rider's title token account: claim still works (init_if_needed)
+    createAta(titleMint, rider.address)
+    sh(`solana transfer ${vault} 0.01 --allow-unfunded-recipient`) // donated SOL rides along to the financier
+    const vaultRent = await balances(vault)
+    const financierBefore = await balances(financier.address)
+    const claimSig = await claim(leaseA, rival)
+    expect(await tokenAccount(riderTitle)).toEqual({ owner: rider.address, mint: titleMint, amount: 1n })
+    expect(await tokenAccount(vault)).toBeNull()
+    expect((await balances(financier.address)) - financierBefore).toBe(vaultRent)
+    expect((await fetchLease(rpc, leaseA)).data).toMatchObject({ status: LeaseStatus.Completed, titleInEscrow: false })
+    expect(parseTitleClaimedEvent((await eventData(claimSig))[0])).toMatchObject({
+      lease: leaseA,
+      rider: rider.address,
+      titleMint,
+      caller: rival.address,
+    })
+    // supply is fixed at 1: mint authority and freeze authority are gone
+    const m = await mintInfo(titleMint)
+    expect(m).toMatchObject({ supply: 1n, decimals: 0, mintAuthority: null, freezeAuthority: null })
+    // the lease PDA is the close authority (that is what lets an unwind reclaim the mint rent)
+    expect(m?.extensions).toEqual([{ extension: 'mintCloseAuthority', state: { closeAuthority: leaseA } }])
+    expect(await errorCode(claim(leaseA, rival))).toBe(ACCOUNT_NOT_INITIALIZED) // vault gone, claim once
+
     const leaseRent = (await rpc.getBalance(leaseA).send()).value
     const before = (await rpc.getBalance(financier.address).send()).value
     const sig = await send(getCloseLeaseInstruction({ financier, lease: leaseA }), financier)
     expect((await fetchMaybeLease(rpc, leaseA)).exists).toBe(false)
     expect((await rpc.getBalance(financier.address).send()).value - before).toBe(leaseRent - 5000n)
+    // the rider keeps the title after the lease is gone
+    expect((await tokenAccount(riderTitle))?.amount).toBe(1n)
     expect(parseLeaseClosedEvent((await eventData(sig))[0])).toMatchObject({
       lease: leaseA,
       financier: financier.address,
@@ -373,37 +483,30 @@ describe('zipmotor', () => {
     expect((await fetchRiderRecord(rpc, riderRecord)).data).toEqual(recordBefore)
   }, 60_000)
 
-  it('decline_offer: rider only, rent back to the financier, VIN freed', async () => {
+  it('decline_offer: rider only, title burned, all rent back to the financier, VIN freed', async () => {
     const vinF = vin()
     await offer(vinF)
     const [leaseF] = await findLeasePda({ vinHash: vinF })
-    expect(
-      await errorCode(
-        send(getDeclineOfferInstruction({ rider: rival, financier: financier.address, lease: leaseF }), rival),
-      ),
-    ).toBe(CONSTRAINT_HAS_ONE)
-    expect(
-      await errorCode(
-        send(getDeclineOfferInstruction({ rider: financier, financier: financier.address, lease: leaseF }), financier),
-      ),
-    ).toBe(CONSTRAINT_HAS_ONE)
+    expect(await errorCode(send(await declineIx(rival, financier.address, leaseF), rival))).toBe(CONSTRAINT_HAS_ONE)
+    expect(await errorCode(send(await declineIx(financier, financier.address, leaseF), financier))).toBe(
+      CONSTRAINT_HAS_ONE,
+    )
     // rent cannot be redirected: financier must be lease.financier
-    expect(
-      await errorCode(send(getDeclineOfferInstruction({ rider, financier: rival.address, lease: leaseF }), rider)),
-    ).toBe(CONSTRAINT_HAS_ONE)
-    const leaseRent = (await rpc.getBalance(leaseF).send()).value
-    const before = (await rpc.getBalance(financier.address).send()).value
-    const sig = await send(getDeclineOfferInstruction({ rider, financier: financier.address, lease: leaseF }), rider)
+    expect(await errorCode(send(await declineIx(rider, rival.address, leaseF), rider))).toBe(CONSTRAINT_HAS_ONE)
+    const held = await heldByLease(leaseF)
+    const before = await balances(financier.address)
+    const sig = await send(await declineIx(rider, financier.address, leaseF), rider)
     expect((await fetchMaybeLease(rpc, leaseF)).exists).toBe(false)
-    expect((await rpc.getBalance(financier.address).send()).value - before).toBe(leaseRent)
+    expect(await balances(leaseF, held.titleMint, held.vault)).toBe(0n)
+    expect((await balances(financier.address)) - before).toBe(held.rent)
     expect(parseOfferDeclinedEvent((await eventData(sig))[0])).toMatchObject({
       lease: leaseF,
       rider: rider.address,
       financier: financier.address,
     })
-    expect(
-      await errorCode(send(getDeclineOfferInstruction({ rider, financier: financier.address, lease: leaseF }), rider)),
-    ).toBe(ACCOUNT_NOT_INITIALIZED)
+    expect(await errorCode(send(await declineIx(rider, financier.address, leaseF, held.titleMint), rider))).toBe(
+      ACCOUNT_NOT_INITIALIZED,
+    )
     await offer(vinF)
   }, 60_000)
 
@@ -413,8 +516,9 @@ describe('zipmotor', () => {
     const [leaseG] = await findLeasePda({ vinHash: vinG })
     await send(
       [
-        getCancelOfferInstruction({ financier, lease: leaseG }),
+        await cancelIx(financier, leaseG),
         await getCreateLeaseInstructionAsync({
+          titleMint: await generateKeyPairSigner(),
           financier,
           rider: rider.address,
           mint,
@@ -467,7 +571,14 @@ describe('zipmotor', () => {
   it('Token-2022: an allowlisted plain Token-2022 mint works for create', async () => {
     const m = await allowMint(createMint2022())
     await send(
-      await getCreateLeaseInstructionAsync({ financier, rider: rider.address, mint: m, vinHash: vin(), ...TERMS }),
+      await getCreateLeaseInstructionAsync({
+        titleMint: await generateKeyPairSigner(),
+        financier,
+        rider: rider.address,
+        mint: m,
+        vinHash: vin(),
+        ...TERMS,
+      }),
       financier,
     )
   }, 60_000)

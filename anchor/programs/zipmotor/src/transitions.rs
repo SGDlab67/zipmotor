@@ -66,7 +66,10 @@ pub struct Payment {
 /// a payment on a Defaulted lease, or after due + grace, counts as late and cures it.
 pub fn apply_payment(lease: &mut Lease, record: &mut RiderRecord, now: i64) -> Result<Payment> {
     require!(lease.status != LeaseStatus::Completed, ErrorCode::AlreadyCompleted);
-    require!(lease.status != LeaseStatus::Offered, ErrorCode::NotActive);
+    require!(
+        lease.status != LeaseStatus::Offered && lease.status != LeaseStatus::Repossessed,
+        ErrorCode::NotActive
+    );
 
     let remaining = lease.price.checked_sub(lease.paid).ok_or(ErrorCode::Overflow)?;
     let amount = lease.installment.min(remaining);
@@ -115,8 +118,10 @@ pub fn apply_default(lease: &mut Lease, record: &mut RiderRecord, now: i64) -> R
     Ok(())
 }
 
-/// Lock rules: true only when Defaulted, or Active and past due + grace. false always.
+/// Lock rules: true only when Defaulted, or Active and past due + grace. false always, except
+/// on a Repossessed lease, which is over and accepts nothing but close.
 pub fn set_immobilized(lease: &mut Lease, value: bool, now: i64) -> Result<()> {
+    require!(lease.status != LeaseStatus::Repossessed, ErrorCode::NotActive);
     if value {
         let lockable = lease.status == LeaseStatus::Defaulted
             || (lease.status == LeaseStatus::Active && past_due(lease, now));
@@ -126,22 +131,41 @@ pub fn set_immobilized(lease: &mut Lease, value: bool, now: i64) -> Result<()> {
     Ok(())
 }
 
-/// Who may close a lease and free its VIN (the financier, who paid the rent and gets it back):
-/// - Completed: always.
-/// - Defaulted: only with the lock signal cleared and once a full extra period has passed after
-///   due + grace. Closing ends the rider's chance to cure on chain, so the rider keeps at least
-///   one period after the lapse to pay; after that the financier may treat the bike as recovered.
-///   Requiring immobilized == false makes the tracker's last signal an explicit unlock, so a
-///   closed lease never leaves a bike locked with no account to clear it.
-/// - Offered: use cancel_offer. Active: never (mark_default first).
-pub fn check_close(lease: &Lease, now: i64) -> Result<()> {
+/// A Defaulted lease's cure window: one full extra period after due + grace. Until it passes
+/// the rider can still pay and cure; after it the financier may repossess.
+fn cure_window_passed(lease: &Lease, now: i64) -> bool {
+    now > lease.next_due_ts.saturating_add(lease.grace_secs).saturating_add(lease.period_secs)
+}
+
+/// Completed with the title in escrow -> title released (to lease.rider, enforced by the handler).
+pub fn claim_title(lease: &mut Lease) -> Result<()> {
+    require!(lease.status == LeaseStatus::Completed && lease.title_in_escrow, ErrorCode::TitleNotClaimable);
+    lease.title_in_escrow = false;
+    Ok(())
+}
+
+/// Defaulted -> Repossessed, title released to the financier, once the cure window has passed.
+/// The lock signal is ignored (repossession normally happens with it engaged) and cleared, so the
+/// tracker's last signal for a lease that is over is an unlock. The rider record keeps the
+/// default; nothing else about the rider changes.
+pub fn repossess(lease: &mut Lease, now: i64) -> Result<()> {
+    require!(
+        lease.status == LeaseStatus::Defaulted && lease.title_in_escrow && cure_window_passed(lease, now),
+        ErrorCode::NotRepossessable
+    );
+    lease.status = LeaseStatus::Repossessed;
+    lease.title_in_escrow = false;
+    lease.immobilized = false;
+    Ok(())
+}
+
+/// close_lease frees the VIN. Only once the title has left escrow, i.e. after claim_title on a
+/// Completed lease or reclaim_title (Repossessed): the vault's owner is the lease PDA, so closing
+/// earlier could strand the token. Offered leases unwind via cancel/decline/expire instead.
+pub fn check_close(lease: &Lease) -> Result<()> {
     let ok = match lease.status {
-        LeaseStatus::Completed => true,
-        LeaseStatus::Defaulted => {
-            let cure_end = lease.next_due_ts.saturating_add(lease.grace_secs).saturating_add(lease.period_secs);
-            !lease.immobilized && now > cure_end
-        }
-        LeaseStatus::Active | LeaseStatus::Offered => false,
+        LeaseStatus::Completed | LeaseStatus::Repossessed => !lease.title_in_escrow,
+        LeaseStatus::Active | LeaseStatus::Defaulted | LeaseStatus::Offered => false,
     };
     require!(ok, ErrorCode::NotClosable);
     Ok(())
@@ -169,6 +193,8 @@ mod tests {
             bump: 255,
             immobilized: false,
             offered_at: 0,
+            title_mint: Pubkey::new_unique(),
+            title_in_escrow: true,
         }
     }
 
@@ -275,29 +301,47 @@ mod tests {
     }
 
     #[test]
-    fn close_rules() {
+    fn title_and_close_rules() {
         let mut l = lease(3, 1, 10, 5);
         let mut r = record();
-        assert!(check_close(&l, i64::MAX).is_err(), "offered");
+        assert!(check_close(&l).is_err(), "offered");
+        assert!(claim_title(&mut l).is_err());
+        assert!(repossess(&mut l, i64::MAX).is_err());
         accept(&mut l, 0).unwrap(); // due 10, grace to 15, cure window to 25
-        assert!(check_close(&l, i64::MAX).is_err(), "active, even long past due");
+        assert!(check_close(&l).is_err(), "active");
+        assert!(repossess(&mut l, i64::MAX).is_err(), "active, even long past due");
         apply_default(&mut l, &mut r, 16).unwrap();
-        assert!(check_close(&l, 25).is_err(), "inside cure window");
+        assert!(check_close(&l).is_err(), "defaulted, title in escrow");
+        assert!(repossess(&mut l, 25).is_err(), "inside cure window");
         set_immobilized(&mut l, true, 26).unwrap();
-        assert!(check_close(&l, 26).is_err(), "still locked");
-        set_immobilized(&mut l, false, 26).unwrap();
-        assert!(check_close(&l, 26).is_ok());
-        // the rider cures before the financier closes: Active again, not closable
-        apply_payment(&mut l, &mut r, 26).unwrap();
-        assert!(check_close(&l, 26).is_err());
-        apply_payment(&mut l, &mut r, 26).unwrap();
-        apply_payment(&mut l, &mut r, 26).unwrap();
-        assert!(check_close(&l, i64::MIN).is_ok(), "completed");
+        // the rider cures before the financier repossesses: Active again, title stays in escrow
+        let mut cured = l.clone();
+        apply_payment(&mut cured, &mut r.clone(), 26).unwrap();
+        assert!(repossess(&mut cured, 26).is_err());
+        // repossession while locked succeeds and clears the lock; then only close remains
+        repossess(&mut l, 26).unwrap();
+        assert_eq!((l.status, l.title_in_escrow, l.immobilized), (LeaseStatus::Repossessed, false, false));
+        assert!(apply_payment(&mut l, &mut r, 26).is_err());
+        assert!(apply_default(&mut l, &mut r, i64::MAX).is_err());
+        assert!(set_immobilized(&mut l, false, 26).is_err());
+        assert!(set_immobilized(&mut l, true, 26).is_err());
+        assert!(accept(&mut l, 26).is_err());
+        assert!(claim_title(&mut l).is_err());
+        assert!(repossess(&mut l, i64::MAX).is_err());
+        assert!(check_close(&l).is_ok());
+        assert_eq!(r.defaults, 1, "the record keeps the default");
+        // completed: close only after the title is claimed, and claim only once
+        for _ in 0..3 { apply_payment(&mut cured, &mut r, 26).ok(); }
+        assert_eq!(cured.status, LeaseStatus::Completed);
+        assert!(check_close(&cured).is_err(), "title still in escrow");
+        claim_title(&mut cured).unwrap();
+        assert!(claim_title(&mut cured).is_err());
+        assert!(check_close(&cured).is_ok());
         // saturates instead of wrapping near i64::MAX
         let mut l = lease(3, 1, MAX_TERM_SECS, MAX_TERM_SECS);
         l.status = LeaseStatus::Defaulted;
         l.next_due_ts = i64::MAX - 1;
-        assert!(check_close(&l, i64::MAX).is_err());
+        assert!(repossess(&mut l, i64::MAX).is_err());
     }
 
     #[test]
@@ -333,14 +377,22 @@ mod tests {
         Pay,
         Default,
         Lock(bool),
+        Claim,
+        Repossess,
     }
 
     fn op() -> impl Strategy<Value = (Op, i64)> {
-        (prop_oneof![Just(Op::Pay), Just(Op::Default), any::<bool>().prop_map(Op::Lock)], 0i64..1_000)
+        (prop_oneof![
+            3 => Just(Op::Pay),
+            2 => Just(Op::Default),
+            2 => any::<bool>().prop_map(Op::Lock),
+            1 => Just(Op::Claim),
+            1 => Just(Op::Repossess),
+        ], 0i64..1_000)
     }
 
     proptest! {
-        // Random sequences of pay / mark_default / lock with a clock that only moves forward,
+        // Random sequences of pay / mark_default / lock / claim / repossess with a clock that only moves forward,
         // as on chain. Invariants are checked after every step.
         #[test]
         fn lease_invariants(
@@ -364,7 +416,7 @@ mod tests {
                 match o {
                     Op::Pay => {
                         let res = apply_payment(&mut l, &mut r, now);
-                        if before.status == LeaseStatus::Completed {
+                        if matches!(before.status, LeaseStatus::Completed | LeaseStatus::Repossessed) {
                             prop_assert!(res.is_err());
                         } else {
                             let p = res.unwrap();
@@ -389,9 +441,30 @@ mod tests {
                         let res = set_immobilized(&mut l, v, now);
                         let lockable = before.status == LeaseStatus::Defaulted
                             || (before.status == LeaseStatus::Active && now > before.next_due_ts + grace);
-                        prop_assert_eq!(res.is_ok(), !v || lockable);
+                        prop_assert_eq!(res.is_ok(), before.status != LeaseStatus::Repossessed && (!v || lockable));
+                    }
+                    Op::Claim => {
+                        let res = claim_title(&mut l);
+                        prop_assert_eq!(res.is_ok(), before.status == LeaseStatus::Completed && before.title_in_escrow);
+                    }
+                    Op::Repossess => {
+                        let res = repossess(&mut l, now);
+                        let ok = before.status == LeaseStatus::Defaulted
+                            && before.title_in_escrow
+                            && now > before.next_due_ts + grace + period;
+                        prop_assert_eq!(res.is_ok(), ok);
                     }
                 }
+                // title custody: escrow only ever goes true -> false, and only on claim or repossess
+                prop_assert!(before.title_in_escrow || !l.title_in_escrow);
+                // so a Completed lease without its title in escrow must have been claimed
+                if !l.title_in_escrow { prop_assert!(matches!(l.status, LeaseStatus::Completed | LeaseStatus::Repossessed)); }
+                if l.status == LeaseStatus::Repossessed { prop_assert!(!l.title_in_escrow && !l.immobilized); }
+                if before.status == LeaseStatus::Repossessed { prop_assert_eq!(format!("{l:?}"), format!("{before:?}")); }
+                prop_assert_eq!(
+                    check_close(&l).is_ok(),
+                    matches!(l.status, LeaseStatus::Completed | LeaseStatus::Repossessed) && !l.title_in_escrow
+                );
                 prop_assert!(l.paid <= l.price);
                 prop_assert!(l.paid >= before.paid);
                 prop_assert!(l.next_due_ts >= before.next_due_ts);
@@ -401,8 +474,6 @@ mod tests {
                 prop_assert_eq!(l.status == LeaseStatus::Completed, l.paid == l.price);
                 prop_assert_eq!(r.leases_completed, u32::from(l.status == LeaseStatus::Completed));
                 if l.status == LeaseStatus::Completed { prop_assert!(!l.immobilized); }
-                // never closable while Active (the rider is current or merely late)
-                if l.status == LeaseStatus::Active { prop_assert!(check_close(&l, now).is_err()); }
             }
         }
 
