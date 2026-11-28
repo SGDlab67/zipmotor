@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>zipmotor: lease-to-own motorcycle financing on Solana</title>
+    <meta
+      name="description"
+      content="zipmotor is lease-to-own motorcycle financing on Solana. A VIN-seeded lease, a title token in escrow, and a portable rider repayment record. Built for Dev3pack. Devnet only."
+    />
+    <meta name="color-scheme" content="dark light" />
+    <meta property="og:title" content="zipmotor" />
+    <meta
+      property="og:description"
+      content="Lease-to-own motorcycle financing on Solana, with a rider repayment record any financier can read."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23121315'/%3E%3Cpath d='M16 4v6m0 4v4m0 4v6' stroke='%23ffb000' stroke-width='3'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="bar">
+      <div class="wrap bar-in">
+        <a class="mark" href="#top">zipmotor</a>
+        <nav aria-label="Sections">
+          <ul class="nav">
+            <li><a href="#problem">Problem</a></li>
+            <li><a href="#simulator">Simulator</a></li>
+            <li><a href="#architecture">Architecture</a></li>
+            <li><a href="#devnet">Devnet</a></li>
+            <li><a href="#limits">Limits</a></li>
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero" id="top" aria-labelledby="h1">
+        <div class="wrap">
+          <p class="eyebrow">Dev3pack hackathon / Solana devnet</p>
+          <h1 id="h1">Lease-to-own motorcycle financing, settled by rules instead of trust.</h1>
+          <p class="lede">
+            Each bike's lease is an account seeded by its VIN hash. A title token sits in escrow while the rider pays,
+            and goes to the rider on payoff. Every payment builds a repayment record that any financier can read.
+          </p>
+          <p class="cta">
+            <a class="btn btn-primary" href="https://github.com/SGDlab67/zipmotor">GitHub repository</a>
+            <a
+              class="btn"
+              href="https://explorer.solana.com/address/EhHkkSYS98A8oY1tpFJh3B9g6cG1JbJkD3hLdod7qNxq?cluster=devnet"
+              >Program on Solana Explorer (devnet)</a
+            >
+            <a class="btn" href="#simulator">Try the lease simulator</a>
+          </p>
+          <dl class="facts">
+            <div>
+              <dt>Program</dt>
+              <dd>Anchor, 16 instructions</dd>
+            </div>
+            <div>
+              <dt>Title</dt>
+              <dd>Token-2022, supply 1</dd>
+            </div>
+            <div>
+              <dt>Payments</dt>
+              <dd>Payer to financier, never held</dd>
+            </div>
+            <div>
+              <dt>Status</dt>
+              <dd>Devnet only, not audited</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="sec" id="problem" aria-labelledby="h-problem">
+        <div class="wrap">
+          <p class="eyebrow">01 / The problem</p>
+          <h2 id="h-problem">Motorcycle taxi riders often finance their bike. Three things make it expensive.</h2>
+          <ol class="pairs">
+            <li>
+              <div class="pair-problem">
+                <h3>Repayment history does not travel</h3>
+                <p>
+                  Years of on-time payments to one lender are invisible to the next one, so every rider starts as an
+                  unknown.
+                </p>
+              </div>
+              <div class="pair-answer">
+                <span class="tag">zipmotor</span>
+                <p>A <code>RiderRecord</code> per wallet, created when the rider signs. Any financier can read it.</p>
+              </div>
+            </li>
+            <li>
+              <div class="pair-problem">
+                <h3>One bike can back two loans</h3>
+                <p>A lender cannot easily check whether the same bike is already pledged elsewhere.</p>
+              </div>
+              <div class="pair-answer">
+                <span class="tag">zipmotor</span>
+                <p>
+                  One lease per VIN hash. The lease account is seeded by it, so a second open lease fails at
+                  <code>init</code>.
+                </p>
+              </div>
+            </li>
+            <li>
+              <div class="pair-problem">
+                <h3>Payoff and repossession are settled by trust</h3>
+                <p>
+                  The rider has to trust that payoff releases the bike. The lender has to trust that a default lets them
+                  take it back.
+                </p>
+              </div>
+              <div class="pair-answer">
+                <span class="tag">zipmotor</span>
+                <p>
+                  A title token in escrow moves by the lease rules: to the rider on payoff, to the financier after an
+                  uncured default.
+                </p>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="sec" id="simulator" aria-labelledby="h-sim">
+        <div class="wrap">
+          <p class="eyebrow">02 / Lease simulator</p>
+          <h2 id="h-sim">Run a lease through the program's rules.</h2>
+          <p class="note">
+            <strong>This is a simulation of the program rules, not chain state.</strong> It mirrors
+            <code>transitions.rs</code> in your browser and sends no transactions. Buttons marked "blocked" explain why
+            the real program would reject that instruction. Activate one anyway to see the rejection logged.
+          </p>
+
+          <div class="sim">
+            <div class="sim-controls">
+              <div class="panel">
+                <h3>Clock</h3>
+                <p class="clock"><span id="sim-now" class="mono">t=0s</span> simulated time</p>
+                <div class="row" id="sim-clock" role="group" aria-label="Advance the simulated clock"></div>
+              </div>
+              <div class="panel" id="sim-actions" aria-label="Instructions">
+                <h3>Instructions</h3>
+                <p class="muted small">
+                  Terms: price 3, installment 1, period 10s, grace 5s, offer TTL 60s (simulated seconds).
+                </p>
+              </div>
+              <div class="panel">
+                <h3>Scenarios</h3>
+                <div class="row" id="sim-scenarios"></div>
+                <div class="row">
+                  <button type="button" class="btn btn-quiet" id="sim-reset">Reset simulator</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="sim-view">
+              <div class="panel" id="sim-state" aria-labelledby="h-state">
+                <h3 id="h-state">Lease state</h3>
+                <p class="status" id="sim-status" role="status" aria-live="polite"></p>
+                <p class="muted" id="sim-hint"></p>
+                <ul class="deadlines" id="sim-deadlines"></ul>
+                <dl class="grid">
+                  <div>
+                    <dt>VIN lock</dt>
+                    <dd id="sim-vin"></dd>
+                  </div>
+                  <div>
+                    <dt>Advisory lock flag</dt>
+                    <dd id="sim-flag"></dd>
+                  </div>
+                  <div>
+                    <dt>Paid</dt>
+                    <dd id="sim-paid" class="mono"></dd>
+                  </div>
+                </dl>
+                <h4>Title token</h4>
+                <ol class="track" id="sim-title" aria-label="Where the title token is"></ol>
+                <h4>Rider record</h4>
+                <dl class="grid counters" id="sim-record"></dl>
+              </div>
+
+              <div class="panel">
+                <h3 id="h-log">Instruction log</h3>
+                <ol class="log" id="sim-log" role="log" aria-live="polite" aria-labelledby="h-log"></ol>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="sec" id="architecture" aria-labelledby="h-arch">
+        <div class="wrap">
+          <p class="eyebrow">03 / Architecture</p>
+          <h2 id="h-arch">Who signs, what they write, where tokens move.</h2>
+          <div class="arch">
+            <div class="arch-col">
+              <h3>Roles</h3>
+              <ul class="boxes">
+                <li>
+                  <strong>Admin</strong> (upgrade authority)
+                  <span class="mono small">init_config, register_financier, allow_mint</span>
+                </li>
+                <li>
+                  <strong>Registered financier</strong>
+                  <span class="mono small"
+                    >create_lease, cancel_offer, set_immobilized, reclaim_title, close_lease</span
+                  >
+                </li>
+                <li>
+                  <strong>Rider</strong>
+                  <span class="mono small">accept_lease, decline_offer, pay_installment</span>
+                </li>
+                <li>
+                  <strong>Anyone</strong>
+                  <span class="mono small">pay_installment, mark_default, claim_title, expire_offer</span>
+                </li>
+              </ul>
+            </div>
+            <div class="arch-link" aria-hidden="true"></div>
+            <div class="arch-col">
+              <h3>Program accounts</h3>
+              <ul class="boxes">
+                <li><strong>Config</strong> <span class="mono small">["config"]</span></li>
+                <li><strong>RegisteredFinancier</strong> <span class="mono small">["financier", key]</span></li>
+                <li><strong>AllowedMint</strong> <span class="mono small">["allowed_mint", mint]</span></li>
+                <li class="hot"><strong>Lease</strong> <span class="mono small">["lease", vin_hash]</span></li>
+                <li class="hot">
+                  <strong>Title mint + escrow vault</strong>
+                  <span class="mono small">Token-2022, supply 1, vault owned by the lease PDA</span>
+                </li>
+                <li><strong>RiderRecord</strong> <span class="mono small">["rider", rider]</span></li>
+              </ul>
+            </div>
+            <div class="arch-link" aria-hidden="true"></div>
+            <div class="arch-col">
+              <h3>Token movements</h3>
+              <ul class="boxes flows">
+                <li>
+                  <strong>Installments</strong>
+                  <span class="flow">payer <b>transfer_checked</b> financier</span>
+                  <span class="small muted">Direct. The program never holds payment funds.</span>
+                </li>
+                <li>
+                  <strong>Title token</strong>
+                  <span class="flow">escrow vault <b>claim_title</b> rider</span>
+                  <span class="flow">escrow vault <b>reclaim_title</b> financier</span>
+                  <span class="flow">escrow vault <b>cancel / decline / expire</b> burned</span>
+                  <span class="small muted">The only thing the program escrows.</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+          <p class="small muted">
+            The VIN hash is <code>sha256(VIN.trim().toUpperCase())</code>, computed by the client. The program only sees
+            32 bytes. Payments work in any allowlisted mint, SPL Token or Token-2022, with risky extensions rejected.
+          </p>
+        </div>
+      </section>
+
+      <section class="sec" id="devnet" aria-labelledby="h-devnet">
+        <div class="wrap">
+          <p class="eyebrow">04 / Live on devnet</p>
+          <h2 id="h-devnet">Read from the public devnet RPC, in your browser.</h2>
+          <div class="devnet">
+            <div class="panel" id="dn-program">
+              <h3>Program</h3>
+              <p class="mono addr" id="dn-program-id"></p>
+              <div class="live" id="dn-program-body" aria-live="polite"></div>
+            </div>
+            <div class="panel" id="dn-config">
+              <h3>Config account</h3>
+              <p class="mono addr" id="dn-config-id"></p>
+              <div class="live" id="dn-config-body" aria-live="polite"></div>
+            </div>
+          </div>
+          <p class="small muted" id="dn-meta"></p>
+
+          <h3>Demo transactions</h3>
+          <div id="dn-txs"></div>
+        </div>
+      </section>
+
+      <section class="sec" id="limits" aria-labelledby="h-limits">
+        <div class="wrap">
+          <p class="eyebrow">05 / Honest limits</p>
+          <h2 id="h-limits">What zipmotor does not do.</h2>
+          <ul class="limits">
+            <li>
+              <strong>No VIN attestation.</strong> The program stores the 32-byte hash it is given. Any registered
+              financier can open a lease for any VIN hash, and re-leasing a closed VIN mints a second title token.
+            </li>
+            <li>
+              <strong>The lock is advisory.</strong> <code>immobilized</code> is a flag for an off-chain tracker.
+              Nothing on chain disables or recovers a bike, and no tracker integration exists in the repo.
+            </li>
+            <li>
+              <strong>The title token is a custody receipt,</strong> not legal ownership. Any legal transfer of the bike
+              happens off-chain.
+            </li>
+            <li>
+              <strong>No fiat rails.</strong> Payments are tokens in an allowlisted mint. There is no fee path, no
+              funder positions and no swaps.
+            </li>
+            <li>
+              <strong>No identity.</strong> A rider is a wallet address. Registration vouches for financiers, not
+              riders.
+            </li>
+            <li>
+              <strong>Not audited.</strong> Three AI review rounds by a fresh agent each time, no human audit. Open
+              mediums: a registered financier can inflate a rider record with many small leases, and a VIN can have more
+              than one title.
+            </li>
+            <li>
+              <strong>Devnet only.</strong> The Android app (Expo, Mobile Wallet Adapter) has not been run on a device
+              or emulator. iOS is not supported.
+            </li>
+          </ul>
+          <p class="small muted">
+            Sources:
+            <a href="https://github.com/SGDlab67/zipmotor#what-it-does-not-do">README</a>,
+            <a href="https://github.com/SGDlab67/zipmotor/blob/main/docs/security-and-trust-model.md"
+              >security and trust model</a
+            >, <a href="https://github.com/SGDlab67/zipmotor/blob/main/docs/business-model.md">business model</a>.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap foot-in">
+        <p>Built for Dev3pack by Huu Tai Le.</p>
+        <p>
+          <a href="https://github.com/SGDlab67/zipmotor">GitHub</a> /
+          <a href="https://github.com/SGDlab67/zipmotor/blob/main/LICENSE">Apache License 2.0</a>
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
