@@ -62,7 +62,9 @@ pub fn handle_pay_installment(ctx: Context<PayInstallment>) -> Result<()> {
     record.total_paid += amount;
 
     lease.paid += amount;
-    lease.next_due_ts += lease.period_secs;
+    // A late payment re-anchors the schedule to now. Advancing by one period only would leave a
+    // rider who was several periods behind still past due, and mark_default could count it again.
+    lease.next_due_ts = if on_time { lease.next_due_ts + lease.period_secs } else { now + lease.period_secs };
     lease.status = if lease.paid >= lease.price {
         record.leases_completed += 1;
         LeaseStatus::Completed
