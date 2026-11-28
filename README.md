@@ -287,8 +287,8 @@ npm run dev          # Metro for an existing dev client
 
 ## Team
 
-TODO: names, roles, contact handles.
+**Huu Tai Le**, solo builder: Anchor program, Android app, landing page. GitHub: [@SGDlab67](https://github.com/SGDlab67).
 
 ## License
 
-Apache License 2.0, see [LICENSE](LICENSE). TODO: confirm the copyright holder.
+Copyright 2026 Huu Tai Le. Licensed under the Apache License 2.0, see [LICENSE](LICENSE).
