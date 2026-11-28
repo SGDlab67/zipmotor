@@ -390,12 +390,36 @@ p {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  gap: var(--s3);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
 }
 .acts li {
   display: grid;
   gap: var(--s1);
+}
+/* Available actions take a full row with their description. Blocked ones shrink to a chip;
+   the reason stays in the accessibility tree (aria-describedby) and shows on keyboard focus,
+   and pressing a blocked chip writes the reason to the instruction log. */
+.acts li:has(.act:not(.blocked)),
+.acts li:has(.act.blocked:focus-visible) {
+  flex-basis: 100%;
+}
+.acts li:has(.act.blocked) .hint {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.acts li:has(.act.blocked:focus-visible) .hint {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
 }
 .act {
   font-family: var(--mono);

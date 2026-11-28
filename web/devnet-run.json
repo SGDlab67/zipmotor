@@ -1,1 +1,91 @@
-{ "runAt": null, "transactions": [] }
+{
+  "runAt": "2026-11-28",
+  "program": "EhHkkSYS98A8oY1tpFJh3B9g6cG1JbJkD3hLdod7qNxq",
+  "cluster": "devnet",
+  "transactions": [
+    {
+      "label": "register_financier",
+      "signature": "3tZSRaq3Nuh6SnPxPBUsHmyYUedx31tcKHZMbSiw3sxp1NiT6RxjjFGFDkfKoFby9vP8KNGVJWyQLSed1pL4LQcV"
+    },
+    {
+      "label": "allow_mint",
+      "signature": "2RAi3UFdgytEbkjJrXqAbks9PWYKVGw7DFcpzEWVNjaEjjEd7pk7pAipsz6ASPit3bDCRE1PRksPCgBpdEjTfhBM"
+    },
+    {
+      "label": "create_lease A (offer)",
+      "signature": "3WDmMMp8dwc1dbYFybxkm8jkqzUZQeEpjGbbLkRyL7YpuHizX9rbDKhnEwwRhwGUhr6z7U7jS8EAU6V5qcb5ANnu"
+    },
+    {
+      "label": "accept_lease A",
+      "signature": "qj8qj8o4vvjo3gasxbW7Rp82MNbVbMpp2NdsMDhx6nFEF5Y36kWYvSB1Pu6AkEVXFwHMA3EoR5D5A9SN9YbtWXo"
+    },
+    {
+      "label": "pay_installment A #1",
+      "signature": "43cMxoLNButEoRpgFxWL35knodZ8Cqf43SwMJBhikcA49QNSV5E7fHWPYPbRTH44PeF6Qn9mFFzAedL33VD54zkE"
+    },
+    {
+      "label": "pay_installment A #2",
+      "signature": "4XEpxx19GmRzsq3hcEz4eLNZ2sGeVPDDMSevpQSRRVsAUamjRyPrpZNMyze1NvMeXeWVWcfEyeon6mfmDU3upxpL"
+    },
+    {
+      "label": "pay_installment A #3",
+      "signature": "66kVjiS2F3sYZ7qGcgAacnZ2PvvEF8kuP83XsLGYRmr8Zm4GsVq29jsSPYVbFxQaw5ZqFqnmoPWF6KohPKZun5Mh"
+    },
+    {
+      "label": "claim_title A",
+      "signature": "2KNmW2RKQPpAk452GADPWYwhwvFJoDykNoVjP6bejbVCTLLSdWDRQqZytpMagCiWoLZfaB7XuwA4MBWBNFxP5JQH"
+    },
+    {
+      "label": "close_lease A",
+      "signature": "3ofkhJas8qEJ359dv7L98cm43u6R7dse2F3XLhApnEFnijUnepoTTLyi5xkqSCcLz65dLcdN1GTjm96yQ4rXcttR"
+    },
+    {
+      "label": "create_lease B (offer)",
+      "signature": "4EEZ5TXgar8r12SSuqe8carnqkshykkx4QnxLspH7PSd4ZDuqLQhN4h9HefLNrkeLgzNrdJEoHxF9ffbNPPcQQYx"
+    },
+    {
+      "label": "accept_lease B",
+      "signature": "5HGB8eozeDC2Z497q6uhDaSGwHBKw8p9BCFKQDASzmpC2FPWxpZteKFe24MK7T54bJQUEkTGJWsk7uaXv9YhLX7P"
+    },
+    {
+      "label": "create_lease D (offer)",
+      "signature": "4QC7hFKAvV8YqeK2x4ncsfuYBKJzdWLaJLiJiqdFsJJpUZ9nmk3ow2Sh3tt6rTG98vRxbqZqbNBEdZeKXEMJ7iRM"
+    },
+    {
+      "label": "accept_lease D",
+      "signature": "623k2tAXfeXdGTp32SmsYKoJZzwdXtTJ8eVUdNG5xovVwE5e3WoLsuoJjDdHhSaQtWvbvhoNPBM9v5kiescvNTJE"
+    },
+    {
+      "label": "mark_default B",
+      "signature": "4mu2DZbX75ohgh2KcPgT1578bq2aHtD3BtZhBSvaAKQm7koAiYH828ynVrxDwCV5RCfPHS9B4xbyRit8M1NbccLG"
+    },
+    {
+      "label": "set_immobilized B true",
+      "signature": "3xpvHGkRdNkdXueBm32JF26xYquyF5Jwww8zVRLaNmdCvMuBsrDTUTMkoyLUGhTjhqYy22UfXHAfGcwXSkx1f2ZT"
+    },
+    {
+      "label": "pay_installment B (late, cures)",
+      "signature": "3wi4WYwsvg3Gz43R3tCNQYmcPTcZwnucBmrZhXzMUAucxnzrvRtxPZ5ZFyrKybSegofSHsipQCtWhqSPqrNG63Cn"
+    },
+    {
+      "label": "mark_default D",
+      "signature": "4ocTxVrvZDqmFQCMhsqj2Zm8RxK4Xd1X1BPimRnryvU5oUTDZzYPZCrrtEXW6GnnEVV3PFGaxDSadGSbMCctL2Pe"
+    },
+    {
+      "label": "reclaim_title D",
+      "signature": "43DDQggeMSXQ4DmWX1vJu2shBjKbiKK3uV1EXZSHMEkPXPMgqUy3sYUBMDGxRkLEXq7x6WyqUfybUpcAhT3mUCDF"
+    },
+    {
+      "label": "close_lease D",
+      "signature": "364AqTkJzs8C9a3aqp9tXj79vQ97vSPLxy3jzavjQ7mQKqqhxTRVtAcPefDHU3NCdY6gnK8W7zfRJ3VvTJNeEw8i"
+    },
+    {
+      "label": "create_lease C (offer)",
+      "signature": "5h9hQ91XtNHzEaQz23gy8RTVhmrjAkvyEP5s7Kef5DqhCFPoPM7oKTkh8F6uCKp2czFW3d58fTA2GvyZpaTs1zki"
+    },
+    {
+      "label": "cancel_offer C",
+      "signature": "4gq1KKC43kcWJguN4Lvpn823sAcgTb9Fd7DS27MouDFEEGoNoRV3AdG56jQRENTNivS7NAFG8GqcaHeQAYPdAw8j"
+    }
+  ]
+}
