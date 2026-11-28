@@ -7,10 +7,12 @@ import {
   ZIPMOTOR_ERROR__NOT_LOCKABLE,
   ZIPMOTOR_ERROR__NOT_OFFERED,
   ZIPMOTOR_ERROR__NOT_PAST_DUE,
+  ZIPMOTOR_ERROR__NOT_REPOSSESSABLE,
   ZIPMOTOR_ERROR__NOT_UPGRADE_AUTHORITY,
   ZIPMOTOR_ERROR__OFFER_NOT_EXPIRED,
   ZIPMOTOR_ERROR__OVERFLOW,
   ZIPMOTOR_ERROR__TERMS_MISMATCH,
+  ZIPMOTOR_ERROR__TITLE_NOT_CLAIMABLE,
   ZIPMOTOR_ERROR__UNSUPPORTED_MINT,
 } from '../../anchor/src'
 
@@ -28,10 +30,13 @@ const PROGRAM_ERRORS: Record<number, string> = {
   [ZIPMOTOR_ERROR__TERMS_MISMATCH]: 'The offer changed since it was loaded. Refresh and review the terms.',
   [ZIPMOTOR_ERROR__NOT_LOCKABLE]: 'Only a defaulted lease, or one past due plus grace, can be immobilized.',
   [ZIPMOTOR_ERROR__NOT_CLOSABLE]:
-    'Only a completed lease, or a defaulted one that is unlocked and one period past grace, can be closed.',
+    'The lease can be closed only once the title has left escrow: claimed after payoff, or reclaimed after default.',
   [ZIPMOTOR_ERROR__UNSUPPORTED_MINT]:
     'This mint is not supported: it has a transfer fee, transfer hook, pausable, non-transferable, permanent delegate, default account state or close authority extension.',
   [ZIPMOTOR_ERROR__OVERFLOW]: 'The terms are too large to compute. Use smaller amounts or periods.',
+  [ZIPMOTOR_ERROR__TITLE_NOT_CLAIMABLE]: 'The title can be claimed only on a fully paid lease that still holds it.',
+  [ZIPMOTOR_ERROR__NOT_REPOSSESSABLE]:
+    'The title can be reclaimed only from a defaulted lease, one period after due plus grace.',
   [ZIPMOTOR_ERROR__OFFER_NOT_EXPIRED]: 'This offer has not expired yet.',
   [ZIPMOTOR_ERROR__NOT_UPGRADE_AUTHORITY]: 'Only the program upgrade authority can set up the program config.',
   [ANCHOR_ACCOUNT_NOT_INITIALIZED]: 'A required account does not exist yet.',

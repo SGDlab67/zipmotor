@@ -4,14 +4,14 @@ import { useState } from 'react'
 import { Text, View } from 'react-native'
 import { AppAddressLink } from '../../components/app-address-link'
 import { formatError } from '../../utils/format-error'
-import { useMyLeasesQuery } from './data-access/use-lease-query'
+import { useMyLeasesQuery, useOfferRentQuery } from './data-access/use-lease-query'
 import { useMintInfo } from './data-access/use-mint-info'
 import { useAllowedMintQuery, useConfigQuery, useRegisteredFinanciersQuery } from './data-access/use-registry-query'
 import { useZipmotorProgram } from './data-access/use-zipmotor-program'
 import { toAddress } from './data-access/zipmotor-accounts'
 import { LeaseCard } from './lease-card'
 import { LeaseList } from './lease-list'
-import { checkTerms, formatDuration, parseUnits } from './lease-utils'
+import { checkTerms, formatDuration, formatUnits, parseUnits } from './lease-utils'
 import { Button, Card, Field } from './zipmotor-ui'
 
 // Circle's devnet USDC. Replace with any mint you hold on devnet.
@@ -46,6 +46,7 @@ export function FinancierView() {
   const registered = useRegisteredFinanciersQuery(account ? [account.address] : [])
   const allowed = useAllowedMintQuery(mintAddress)
   const isRegistered = !!account && registered.data?.has(account.address)
+  const rent = useOfferRentQuery()
 
   // The same checks create_lease runs, shown live with the configured limits.
   const termsError = (() => {
@@ -161,6 +162,13 @@ export function FinancierView() {
         <Button label="Create offer" disabled={!ready} busy={createLeaseMutation.isPending} onPress={submit} />
         <Text className="text-xs text-gray-500 mt-2 text-center">
           The lease starts once the rider accepts these exact terms.
+        </Text>
+        <Text className="text-xs text-gray-500 mt-2 text-center">
+          {rent.total !== undefined && rent.titleMint !== undefined
+            ? `Each offer costs you ${formatUnits(rent.total, 9)} SOL rent (lease, title mint, title vault) plus the network fee. Cancel, decline or expire refunds all of it. Once the title is claimed or reclaimed, the title mint rent (${formatUnits(rent.titleMint, 9)} SOL) stays locked permanently.`
+            : rent.isError
+              ? 'Could not load the rent cost. Each offer locks rent for the lease, title mint and title vault.'
+              : 'Loading the rent cost...'}
         </Text>
         {error ? <Text className="text-red-500 mt-3 text-center">{formatError(error)}</Text> : null}
       </Card>

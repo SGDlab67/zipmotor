@@ -78,14 +78,36 @@ export function useMyLeasesQuery(field: keyof typeof OFFSET) {
   })
 }
 
-// One-time rent the rider pays in accept_lease when their RiderRecord does not exist yet.
-export function useRiderRecordRentQuery(enabled: boolean) {
+// Rent-exempt minimum, in lamports, for an account of `size` bytes.
+export function useRentQuery(size: number, enabled = true) {
   const { chain, client } = useMobileWallet()
 
   return useQuery({
     enabled,
-    queryKey: ['rent', chain, getRiderRecordSize()],
-    queryFn: () => client.rpc.getMinimumBalanceForRentExemption(BigInt(getRiderRecordSize())).send(),
+    queryKey: ['rent', chain, size],
+    queryFn: () => client.rpc.getMinimumBalanceForRentExemption(BigInt(size)).send(),
     staleTime: Infinity,
   })
+}
+
+// One-time rent the rider pays in accept_lease when their RiderRecord does not exist yet.
+export const useRiderRecordRentQuery = (enabled: boolean) => useRentQuery(getRiderRecordSize(), enabled)
+
+// Token-2022 sizes create_lease allocates for the title (not in the generated client): the mint with
+// its extensions, and the vault token account.
+export const TITLE_MINT_SIZE = 202
+export const TITLE_VAULT_SIZE = 170
+
+// Rent the lender pays per offer: lease account, title mint, title vault. Cancel, decline and expire
+// refund all three; after claim or reclaim the mint stays open, so its rent stays locked.
+export function useOfferRentQuery() {
+  const lease = useRentQuery(getLeaseSize())
+  const mint = useRentQuery(TITLE_MINT_SIZE)
+  const vault = useRentQuery(TITLE_VAULT_SIZE)
+  const ready = lease.data !== undefined && mint.data !== undefined && vault.data !== undefined
+  return {
+    total: ready ? lease.data! + mint.data! + vault.data! : undefined,
+    titleMint: mint.data,
+    isError: lease.isError || mint.isError || vault.isError,
+  }
 }

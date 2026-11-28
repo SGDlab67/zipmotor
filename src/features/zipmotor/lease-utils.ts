@@ -34,15 +34,36 @@ export function canSetImmobilized(lease: Schedule, nowSecs: number): boolean {
   return lease.status === LeaseStatus.Defaulted || canMarkDefault(lease, nowSecs)
 }
 
-type Closable = Schedule & Pick<Lease, 'periodSecs' | 'immobilized'>
+type Titled = Pick<Lease, 'status' | 'titleInEscrow'>
 
-// transitions::check_close: Completed always; Defaulted once unlocked and past due + grace + one more
-// period (the rider's cure window); Active and Offered never. BigInt cannot overflow, so the program's
-// saturating add only differs for a clock past i64::MAX.
-export function canCloseLease(lease: Closable, nowSecs: number): boolean {
-  if (lease.status === LeaseStatus.Completed) return true
-  if (lease.status !== LeaseStatus.Defaulted || lease.immobilized) return false
-  return BigInt(nowSecs) > lease.nextDueTs + lease.graceSecs + lease.periodSecs
+// transitions::check_close: Completed or Repossessed with the title out of escrow. Defaulted must be
+// repossessed (reclaim_title) first; Active and Offered never.
+export function canCloseLease(lease: Titled): boolean {
+  return (lease.status === LeaseStatus.Completed || lease.status === LeaseStatus.Repossessed) && !lease.titleInEscrow
+}
+
+// transitions::claim_title: Completed with the title still in escrow.
+export function canClaimTitle(lease: Titled): boolean {
+  return lease.status === LeaseStatus.Completed && lease.titleInEscrow
+}
+
+// transitions::repossess: Defaulted, title in escrow, and past the cure window (due + grace + one
+// more period). The lock signal is ignored (the program clears it). BigInt cannot overflow, so the
+// program's saturating add only differs for a clock past i64::MAX.
+export function canReclaimTitle(lease: Titled & Schedule & Pick<Lease, 'periodSecs'>, nowSecs: number): boolean {
+  return (
+    lease.status === LeaseStatus.Defaulted &&
+    lease.titleInEscrow &&
+    BigInt(nowSecs) > lease.nextDueTs + lease.graceSecs + lease.periodSecs
+  )
+}
+
+// Where the title token is, from the lease alone.
+export function titleState(lease: Titled): string {
+  if (lease.titleInEscrow) return 'In escrow with this lease'
+  if (lease.status === LeaseStatus.Completed) return 'Held by the rider'
+  if (lease.status === LeaseStatus.Repossessed) return 'Returned to the lender'
+  return 'Not in escrow'
 }
 
 // transitions::check_expire: an Offered lease anyone may close once now > offered_at + ttl.

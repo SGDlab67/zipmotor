@@ -1,13 +1,15 @@
 import {
   findRiderRecordPda,
   getAcceptLeaseInstructionAsync,
-  getCancelOfferInstruction,
+  getCancelOfferInstructionAsync,
+  getClaimTitleInstructionAsync,
   getCloseLeaseInstruction,
   getCreateLeaseInstructionAsync,
-  getDeclineOfferInstruction,
+  getDeclineOfferInstructionAsync,
   getExpireOfferInstructionAsync,
   getMarkDefaultInstruction,
   getPayInstallmentInstruction,
+  getReclaimTitleInstructionAsync,
   getSetImmobilizedInstruction,
   type Lease,
 } from '@project/anchor'
@@ -15,6 +17,7 @@ import {
   appendTransactionMessageInstruction,
   assertIsTransactionMessageWithSingleSendingSigner,
   createTransactionMessage,
+  generateKeyPairSigner,
   getBase58Decoder,
   pipe,
   setTransactionMessageFeePayerSigner,
@@ -116,9 +119,13 @@ export function useZipmotorProgram() {
   return {
     createLeaseMutation: useMutation({
       mutationFn: async (p: CreateLeaseParams) => {
+        // A fresh keypair becomes the title mint. It co-signs alongside the wallet, which stays the
+        // only sending signer; the key is not needed again after this transaction.
+        const titleMint = await generateKeyPairSigner()
         const sig = await sendInstruction((financier) =>
           getCreateLeaseInstructionAsync({
             financier,
+            titleMint,
             rider: p.rider,
             mint: p.mint,
             vinHash: vinToHash(p.vin),
@@ -198,14 +205,21 @@ export function useZipmotorProgram() {
       onSettled,
     }),
     cancelOfferMutation: useMutation({
-      mutationFn: ({ address: leaseAddress }: LeaseParams) =>
-        sendInstruction(async (financier) => getCancelOfferInstruction({ financier, lease: leaseAddress })),
+      mutationFn: ({ lease, address: leaseAddress }: LeaseParams) =>
+        sendInstruction((financier) =>
+          getCancelOfferInstructionAsync({ financier, lease: leaseAddress, titleMint: lease.titleMint }),
+        ),
       onSettled,
     }),
     declineOfferMutation: useMutation({
       mutationFn: ({ lease, address: leaseAddress }: LeaseParams) =>
         sendInstruction(async (rider) =>
-          getDeclineOfferInstruction({ rider, financier: lease.financier, lease: leaseAddress }),
+          getDeclineOfferInstructionAsync({
+            rider,
+            financier: lease.financier,
+            lease: leaseAddress,
+            titleMint: lease.titleMint,
+          }),
         ),
       onSettled,
     }),
@@ -213,7 +227,34 @@ export function useZipmotorProgram() {
     expireOfferMutation: useMutation({
       mutationFn: ({ lease, address: leaseAddress }: LeaseParams) =>
         sendInstruction((caller) =>
-          getExpireOfferInstructionAsync({ caller, financier: lease.financier, lease: leaseAddress }),
+          getExpireOfferInstructionAsync({
+            caller,
+            financier: lease.financier,
+            lease: leaseAddress,
+            titleMint: lease.titleMint,
+          }),
+        ),
+      onSettled,
+    }),
+    // Anyone may send it; the token can only go to lease.rider. The caller pays for the rider's
+    // title token account if it does not exist yet.
+    claimTitleMutation: useMutation({
+      mutationFn: ({ lease, address: leaseAddress }: LeaseParams) =>
+        sendInstruction((caller) =>
+          getClaimTitleInstructionAsync({
+            caller,
+            rider: lease.rider,
+            financier: lease.financier,
+            lease: leaseAddress,
+            titleMint: lease.titleMint,
+          }),
+        ),
+      onSettled,
+    }),
+    reclaimTitleMutation: useMutation({
+      mutationFn: ({ lease, address: leaseAddress }: LeaseParams) =>
+        sendInstruction((financier) =>
+          getReclaimTitleInstructionAsync({ financier, lease: leaseAddress, titleMint: lease.titleMint }),
         ),
       onSettled,
     }),

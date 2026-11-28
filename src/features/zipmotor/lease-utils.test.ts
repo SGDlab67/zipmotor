@@ -4,7 +4,10 @@ import {
   canExpireOffer,
   checkTerms,
   paymentAccountsProblem,
+  titleState,
+  canClaimTitle,
   canCloseLease,
+  canReclaimTitle,
   canMarkDefault,
   canSetImmobilized,
   formatCountdown,
@@ -49,15 +52,40 @@ describe('lease-utils', () => {
     expect(canSetImmobilized(at(LeaseStatus.Completed), 1_000)).toBe(false)
   })
   it('mirrors check_close', () => {
-    // due 10, grace 5, period 10: cure window ends at 25 (mirrors transitions.rs close_rules)
-    const l = (status: LeaseStatus, immobilized = false) => ({ ...at(status), periodSecs: 10n, immobilized })
-    expect(canCloseLease(l(LeaseStatus.Completed), 0)).toBe(true)
-    expect(canCloseLease(l(LeaseStatus.Defaulted), 25)).toBe(false)
-    expect(canCloseLease(l(LeaseStatus.Defaulted), 26)).toBe(true)
-    expect(canCloseLease(l(LeaseStatus.Defaulted, true), 26)).toBe(false)
-    expect(canCloseLease(l(LeaseStatus.Defaulted, true), 1_000_000)).toBe(false)
-    expect(canCloseLease(l(LeaseStatus.Active), 1_000_000)).toBe(false)
-    expect(canCloseLease({ ...l(LeaseStatus.Offered), nextDueTs: 0n }, 1_000_000)).toBe(false)
+    const t = (status: LeaseStatus, titleInEscrow: boolean) => ({ status, titleInEscrow })
+    expect(canCloseLease(t(LeaseStatus.Completed, false))).toBe(true)
+    expect(canCloseLease(t(LeaseStatus.Completed, true))).toBe(false)
+    expect(canCloseLease(t(LeaseStatus.Repossessed, false))).toBe(true)
+    for (const s of [LeaseStatus.Defaulted, LeaseStatus.Active, LeaseStatus.Offered])
+      for (const e of [true, false]) expect(canCloseLease(t(s, e))).toBe(false)
+  })
+  it('mirrors claim_title', () => {
+    expect(canClaimTitle({ status: LeaseStatus.Completed, titleInEscrow: true })).toBe(true)
+    expect(canClaimTitle({ status: LeaseStatus.Completed, titleInEscrow: false })).toBe(false)
+    for (const s of [LeaseStatus.Active, LeaseStatus.Defaulted, LeaseStatus.Offered, LeaseStatus.Repossessed])
+      expect(canClaimTitle({ status: s, titleInEscrow: true })).toBe(false)
+  })
+  it('mirrors repossess', () => {
+    // due 10, grace 5, period 10: cure window ends at 25
+    const l = (status: LeaseStatus, o: { immobilized?: boolean; titleInEscrow?: boolean } = {}) => ({
+      ...at(status),
+      periodSecs: 10n,
+      immobilized: o.immobilized ?? false,
+      titleInEscrow: o.titleInEscrow ?? true,
+    })
+    expect(canReclaimTitle(l(LeaseStatus.Defaulted), 25)).toBe(false)
+    expect(canReclaimTitle(l(LeaseStatus.Defaulted), 26)).toBe(true)
+    // locked is fine: the program ignores the flag and clears it
+    expect(canReclaimTitle(l(LeaseStatus.Defaulted, { immobilized: true }), 26)).toBe(true)
+    expect(canReclaimTitle(l(LeaseStatus.Defaulted, { titleInEscrow: false }), 26)).toBe(false)
+    for (const s of [LeaseStatus.Active, LeaseStatus.Completed, LeaseStatus.Offered, LeaseStatus.Repossessed])
+      expect(canReclaimTitle(l(s), 1_000_000)).toBe(false)
+  })
+  it('derives the title state', () => {
+    expect(titleState({ status: LeaseStatus.Offered, titleInEscrow: true })).toBe('In escrow with this lease')
+    expect(titleState({ status: LeaseStatus.Completed, titleInEscrow: true })).toBe('In escrow with this lease')
+    expect(titleState({ status: LeaseStatus.Completed, titleInEscrow: false })).toBe('Held by the rider')
+    expect(titleState({ status: LeaseStatus.Repossessed, titleInEscrow: false })).toBe('Returned to the lender')
   })
   it('counts installments', () => {
     expect(installmentCount(30n, 10n)).toBe(3n)

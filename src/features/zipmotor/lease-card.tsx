@@ -12,14 +12,17 @@ import { useMintInfo } from './data-access/use-mint-info'
 import { useConfigQuery } from './data-access/use-registry-query'
 import { useZipmotorProgram } from './data-access/use-zipmotor-program'
 import {
+  canClaimTitle,
   canCloseLease,
   canExpireOffer,
   canMarkDefault,
+  canReclaimTitle,
   canSetImmobilized,
   formatCountdown,
   formatDuration,
   formatUnits,
   installmentCount,
+  titleState,
 } from './lease-utils'
 import { Button, Card, ImmobilizedBadge, StatusBadge } from './zipmotor-ui'
 
@@ -60,6 +63,8 @@ export function LeaseCard({ leaseAddress }: { leaseAddress: Address }) {
     declineOfferMutation,
     cancelOfferMutation,
     expireOfferMutation,
+    claimTitleMutation,
+    reclaimTitleMutation,
     closeLeaseMutation,
     setImmobilizedMutation,
   } = useZipmotorProgram()
@@ -70,6 +75,8 @@ export function LeaseCard({ leaseAddress }: { leaseAddress: Address }) {
     declineOfferMutation,
     cancelOfferMutation,
     expireOfferMutation,
+    claimTitleMutation,
+    reclaimTitleMutation,
     closeLeaseMutation,
     setImmobilizedMutation,
   ]
@@ -128,10 +135,14 @@ export function LeaseCard({ leaseAddress }: { leaseAddress: Address }) {
     mintInfo.data ? `${fmt(v)} tokens` : mintInfo.isError ? `${v.toString()} base units` : '...'
   const pct = lease.price > 0n ? Number((lease.paid * 10000n) / lease.price) / 100 : 0
   const completed = lease.status === LeaseStatus.Completed
+  const repossessed = lease.status === LeaseStatus.Repossessed
+  const defaulted = lease.status === LeaseStatus.Defaulted
   const dueIn = Number(lease.nextDueTs) - now
   const defaultable = canMarkDefault(lease, now)
   const lockable = canSetImmobilized(lease, now)
-  const closable = canCloseLease(lease, now)
+  const closable = canCloseLease(lease)
+  const claimable = canClaimTitle(lease)
+  const reclaimable = canReclaimTitle(lease, now)
   const ttl = config.data?.offerTtlSecs
   const expiresIn = ttl === undefined ? null : Number(lease.offeredAt + ttl) - now
   const expirable = ttl !== undefined && canExpireOffer(lease, ttl, now)
@@ -191,7 +202,12 @@ export function LeaseCard({ leaseAddress }: { leaseAddress: Address }) {
           <Text className="text-xs text-gray-500 dark:text-gray-400 mb-4">{pct.toFixed(0)}% paid</Text>
           {completed ? (
             <Text className="text-blue-600 dark:text-blue-400 font-semibold mb-4">
-              Fully paid on-chain. Any ownership transfer happens off-chain.
+              Fully paid on-chain.{' '}
+              {lease.titleInEscrow ? 'The title token is ready to claim.' : "The title token is in the rider's wallet."}
+            </Text>
+          ) : repossessed ? (
+            <Text className="text-gray-700 dark:text-gray-300 font-semibold mb-4">
+              Repossessed: the title token went back to the lender. The rider record keeps the default.
             </Text>
           ) : (
             <Text className="text-gray-700 dark:text-gray-300 mb-4">
@@ -205,6 +221,15 @@ export function LeaseCard({ leaseAddress }: { leaseAddress: Address }) {
           )}
         </>
       )}
+
+      <View className="mb-4 border border-gray-200 dark:border-gray-800 rounded-xl p-3">
+        <Term label="Title token" value={titleState(lease)} />
+        <AppAddressLink address={lease.titleMint} label="Title mint" />
+        <Text className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+          The title token moves to the rider&apos;s wallet on payoff. What that token means legally depends on the
+          operator&apos;s agreement.
+        </Text>
+      </View>
 
       {record ? (
         <View className="flex-row mb-4 border-t border-gray-200 dark:border-gray-800 pt-3">
@@ -286,7 +311,7 @@ export function LeaseCard({ leaseAddress }: { leaseAddress: Address }) {
 
         <Button
           label={`Pay installment${completed || offered ? '' : ` (${fmt(nextAmount)})`}`}
-          disabled={completed || offered || !mintInfo.data || isBusy}
+          disabled={completed || offered || repossessed || !mintInfo.data || isBusy}
           busy={payMutation.isPending}
           onPress={() => payMutation.mutate(params)}
         />
@@ -311,7 +336,7 @@ export function LeaseCard({ leaseAddress }: { leaseAddress: Address }) {
             onPress={() => setImmobilizedMutation.mutate({ ...params, value: false })}
           />
         ) : null}
-        {isFinancier && !lease.immobilized && !offered && !completed ? (
+        {isFinancier && !lease.immobilized && !offered && !completed && !repossessed ? (
           <>
             <Button
               label="Set immobilized"
@@ -327,7 +352,38 @@ export function LeaseCard({ leaseAddress }: { leaseAddress: Address }) {
             </Note>
           </>
         ) : null}
-        {isFinancier && (completed || lease.status === LeaseStatus.Defaulted) ? (
+        {claimable && account ? (
+          <>
+            <Button
+              label="Claim title"
+              disabled={isBusy}
+              busy={claimTitleMutation.isPending}
+              onPress={() => claimTitleMutation.mutate(params)}
+            />
+            <Note>
+              {isRider
+                ? 'Sends the title token to your wallet. You pay the rent for your title token account if it does not exist yet.'
+                : "Anyone may send this. The title token goes to the rider's wallet only; you pay the rent for their title token account if it does not exist yet."}
+            </Note>
+          </>
+        ) : null}
+        {isFinancier && defaulted ? (
+          <>
+            <Button
+              label="Reclaim title"
+              tone="red"
+              disabled={!reclaimable || isBusy}
+              busy={reclaimTitleMutation.isPending}
+              onPress={() => reclaimTitleMutation.mutate(params)}
+            />
+            <Note>
+              {reclaimable
+                ? 'Marks the lease Repossessed and returns the title token to you. The rider can no longer cure; their record keeps the default. Any lock request is cleared.'
+                : 'Allowed one period after due plus grace, so the rider has time to cure. The rider can no longer cure after this; their record keeps the default.'}
+            </Note>
+          </>
+        ) : null}
+        {isFinancier && (completed || repossessed || defaulted) ? (
           <>
             <Button
               label="Close lease"
@@ -337,9 +393,11 @@ export function LeaseCard({ leaseAddress }: { leaseAddress: Address }) {
               onPress={() => closeLeaseMutation.mutate(params)}
             />
             <Note>
-              {completed
-                ? 'Refunds the lease rent and frees the VIN. The rider record keeps the completion.'
-                : `Allowed once unlocked and one period past due plus grace. The rider can no longer cure after close; their record keeps the default.`}
+              {defaulted
+                ? 'A defaulted lease cannot be closed directly: reclaim the title first.'
+                : lease.titleInEscrow
+                  ? 'The title must leave escrow first: claim it to the rider.'
+                  : 'Refunds the lease rent and frees the VIN. The rider record keeps its history.'}
             </Note>
           </>
         ) : null}

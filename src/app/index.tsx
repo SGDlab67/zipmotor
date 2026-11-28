@@ -40,8 +40,9 @@ export default function App() {
     >
       <Text className="text-4xl font-extrabold text-gray-800 dark:text-white mb-1 tracking-tight">{identity.name}</Text>
       <Text className="text-base text-gray-600 dark:text-gray-400 mb-6 text-center max-w-sm">
-        Pay-as-you-go motorcycle leases on Solana devnet, with a repayment record any lender can read. Ownership
-        transfer happens off-chain.
+        Pay-as-you-go motorcycle leases on Solana devnet, with a repayment record any lender can read. The title token
+        moves to the rider&apos;s wallet on payoff. What that token means legally depends on the operator&apos;s
+        agreement.
       </Text>
 
       <View className="mb-4">
