@@ -4,7 +4,10 @@ use anchor_spl::token_interface::Mint;
 use crate::{
     constants::*,
     error::ErrorCode,
-    state::{Lease, LeaseStatus, RiderRecord},
+    events::LeaseOffered,
+    instructions::mint_allowlist::require_payable_mint,
+    state::{AllowedMint, Config, Lease, LeaseStatus, RegisteredFinancier},
+    transitions,
 };
 
 #[derive(Accounts)]
@@ -12,9 +15,16 @@ use crate::{
 pub struct CreateLease<'info> {
     #[account(mut)]
     pub financier: Signer<'info>,
-    /// CHECK: only its address is stored; the rider need not sign to be offered a lease.
+    /// CHECK: only its address is stored; nothing is written for the rider until they sign accept_lease.
     pub rider: UncheckedAccount<'info>,
     pub mint: InterfaceAccount<'info, Mint>,
+    #[account(seeds = [CONFIG_SEED], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    /// Only registered financiers may open offers (bounds VIN squatting and record farming).
+    #[account(seeds = [FINANCIER_SEED, financier.key().as_ref()], bump = registered_financier.bump)]
+    pub registered_financier: Account<'info, RegisteredFinancier>,
+    #[account(seeds = [ALLOWED_MINT_SEED, mint.key().as_ref()], bump = allowed_mint.bump)]
+    pub allowed_mint: Account<'info, AllowedMint>,
     #[account(
         init,
         payer = financier,
@@ -23,17 +33,11 @@ pub struct CreateLease<'info> {
         bump
     )]
     pub lease: Account<'info, Lease>,
-    #[account(
-        init_if_needed,
-        payer = financier,
-        space = 8 + RiderRecord::INIT_SPACE,
-        seeds = [RIDER_SEED, rider.key().as_ref()],
-        bump
-    )]
-    pub rider_record: Account<'info, RiderRecord>,
     pub system_program: Program<'info, System>,
 }
 
+/// Opens an offer on a bike. The VIN is reserved until the rider accepts or declines, the
+/// financier cancels, or anyone expires it after config.offer_ttl_secs.
 pub fn handle_create_lease(
     ctx: Context<CreateLease>,
     vin_hash: [u8; 32],
@@ -42,11 +46,11 @@ pub fn handle_create_lease(
     period_secs: i64,
     grace_secs: i64,
 ) -> Result<()> {
-    require!(
-        price > 0 && installment > 0 && installment <= price && period_secs > 0 && grace_secs >= 0,
-        ErrorCode::InvalidTerms
-    );
-    let now = Clock::get()?.unix_timestamp;
+    transitions::check_terms(&ctx.accounts.config, price, installment, period_secs, grace_secs)?;
+    require!(ctx.accounts.rider.key() != ctx.accounts.financier.key(), ErrorCode::InvalidTerms);
+    // Defense in depth: the mint was checked at allow_mint, and the blocked list includes
+    // MintCloseAuthority, so it cannot have been closed and re-created since.
+    require_payable_mint(&ctx.accounts.mint.to_account_info())?;
 
     let lease = &mut ctx.accounts.lease;
     lease.vin_hash = vin_hash;
@@ -58,10 +62,23 @@ pub fn handle_create_lease(
     lease.period_secs = period_secs;
     lease.grace_secs = grace_secs;
     lease.paid = 0;
-    lease.next_due_ts = now + period_secs;
-    lease.status = LeaseStatus::Active;
+    lease.next_due_ts = 0;
+    lease.status = LeaseStatus::Offered;
     lease.bump = ctx.bumps.lease;
+    lease.immobilized = false;
+    lease.offered_at = Clock::get()?.unix_timestamp;
 
-    ctx.accounts.rider_record.rider = ctx.accounts.rider.key();
+    emit!(LeaseOffered {
+        lease: lease.key(),
+        vin_hash,
+        financier: lease.financier,
+        rider: lease.rider,
+        mint: lease.mint,
+        price,
+        installment,
+        period_secs,
+        grace_secs,
+    });
     Ok(())
 }
+

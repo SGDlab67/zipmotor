@@ -45,7 +45,7 @@ import {
   type ResolvedInstructionAccount,
   type ResolvedInstructionAccountMeta,
 } from '@solana/kit/program-client-core'
-import { findLeasePda, findRiderRecordPda } from '../pdas'
+import { findAllowedMintPda, findConfigPda, findLeasePda, findRegisteredFinancierPda } from '../pdas'
 import { ZIPMOTOR_PROGRAM_ADDRESS } from '../programs'
 
 export const CREATE_LEASE_DISCRIMINATOR: ReadonlyUint8Array = new Uint8Array([158, 42, 229, 17, 202, 87, 68, 148])
@@ -59,8 +59,10 @@ export type CreateLeaseInstruction<
   TAccountFinancier extends string | AccountMeta<string> = string,
   TAccountRider extends string | AccountMeta<string> = string,
   TAccountMint extends string | AccountMeta<string> = string,
+  TAccountConfig extends string | AccountMeta<string> = string,
+  TAccountRegisteredFinancier extends string | AccountMeta<string> = string,
+  TAccountAllowedMint extends string | AccountMeta<string> = string,
   TAccountLease extends string | AccountMeta<string> = string,
-  TAccountRiderRecord extends string | AccountMeta<string> = string,
   TAccountSystemProgram extends string | AccountMeta<string> = '11111111111111111111111111111111',
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
@@ -72,8 +74,12 @@ export type CreateLeaseInstruction<
         : TAccountFinancier,
       TAccountRider extends string ? ReadonlyAccount<TAccountRider> : TAccountRider,
       TAccountMint extends string ? ReadonlyAccount<TAccountMint> : TAccountMint,
+      TAccountConfig extends string ? ReadonlyAccount<TAccountConfig> : TAccountConfig,
+      TAccountRegisteredFinancier extends string
+        ? ReadonlyAccount<TAccountRegisteredFinancier>
+        : TAccountRegisteredFinancier,
+      TAccountAllowedMint extends string ? ReadonlyAccount<TAccountAllowedMint> : TAccountAllowedMint,
       TAccountLease extends string ? WritableAccount<TAccountLease> : TAccountLease,
-      TAccountRiderRecord extends string ? WritableAccount<TAccountRiderRecord> : TAccountRiderRecord,
       TAccountSystemProgram extends string ? ReadonlyAccount<TAccountSystemProgram> : TAccountSystemProgram,
       ...TRemainingAccounts,
     ]
@@ -132,15 +138,20 @@ export type CreateLeaseAsyncInput<
   TAccountFinancier extends InstructionSignerInput = InstructionSignerInput,
   TAccountRider extends InstructionAccountInput = InstructionAccountInput,
   TAccountMint extends InstructionAccountInput = InstructionAccountInput,
+  TAccountConfig extends InstructionAccountInput = InstructionAccountInput,
+  TAccountRegisteredFinancier extends InstructionAccountInput = InstructionAccountInput,
+  TAccountAllowedMint extends InstructionAccountInput = InstructionAccountInput,
   TAccountLease extends InstructionAccountInput = InstructionAccountInput,
-  TAccountRiderRecord extends InstructionAccountInput = InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput = InstructionAccountInput,
 > = {
   financier: TAccountFinancier
   rider: TAccountRider
   mint: TAccountMint
+  config?: TAccountConfig
+  /** Only registered financiers may open offers (bounds VIN squatting and record farming). */
+  registeredFinancier?: TAccountRegisteredFinancier
+  allowedMint?: TAccountAllowedMint
   lease?: TAccountLease
-  riderRecord?: TAccountRiderRecord
   systemProgram?: TAccountSystemProgram
   vinHash: CreateLeaseInstructionDataArgs['vinHash']
   price: CreateLeaseInstructionDataArgs['price']
@@ -153,8 +164,10 @@ export async function getCreateLeaseInstructionAsync<
   TAccountFinancier extends InstructionSignerInput,
   TAccountRider extends InstructionAccountInput,
   TAccountMint extends InstructionAccountInput,
+  TAccountConfig extends InstructionAccountInput,
+  TAccountRegisteredFinancier extends InstructionAccountInput,
+  TAccountAllowedMint extends InstructionAccountInput,
   TAccountLease extends InstructionAccountInput,
-  TAccountRiderRecord extends InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput,
   TProgramAddress extends Address = typeof ZIPMOTOR_PROGRAM_ADDRESS,
 >(
@@ -162,8 +175,10 @@ export async function getCreateLeaseInstructionAsync<
     TAccountFinancier,
     TAccountRider,
     TAccountMint,
+    TAccountConfig,
+    TAccountRegisteredFinancier,
+    TAccountAllowedMint,
     TAccountLease,
-    TAccountRiderRecord,
     TAccountSystemProgram
   >,
   config?: { programAddress?: TProgramAddress | { readonly address: TProgramAddress } },
@@ -173,8 +188,13 @@ export async function getCreateLeaseInstructionAsync<
     ResolvedInstructionAccountMeta<TAccountFinancier, InstructionAccountInputAddress<TAccountFinancier>>,
     ResolvedInstructionAccountMeta<TAccountRider, InstructionAccountInputAddress<TAccountRider>>,
     ResolvedInstructionAccountMeta<TAccountMint, InstructionAccountInputAddress<TAccountMint>>,
+    ResolvedInstructionAccountMeta<TAccountConfig, InstructionAccountInputAddress<TAccountConfig>>,
+    ResolvedInstructionAccountMeta<
+      TAccountRegisteredFinancier,
+      InstructionAccountInputAddress<TAccountRegisteredFinancier>
+    >,
+    ResolvedInstructionAccountMeta<TAccountAllowedMint, InstructionAccountInputAddress<TAccountAllowedMint>>,
     ResolvedInstructionAccountMeta<TAccountLease, InstructionAccountInputAddress<TAccountLease>>,
-    ResolvedInstructionAccountMeta<TAccountRiderRecord, InstructionAccountInputAddress<TAccountRiderRecord>>,
     ResolvedInstructionAccountMeta<TAccountSystemProgram, InstructionAccountInputAddress<TAccountSystemProgram>>
   >
 > {
@@ -190,8 +210,10 @@ export async function getCreateLeaseInstructionAsync<
     financier: { value: input.financier ?? null, isSigner: true, isWritable: true },
     rider: { value: input.rider ?? null, isSigner: false, isWritable: false },
     mint: { value: input.mint ?? null, isSigner: false, isWritable: false },
+    config: { value: input.config ?? null, isSigner: false, isWritable: false },
+    registeredFinancier: { value: input.registeredFinancier ?? null, isSigner: false, isWritable: false },
+    allowedMint: { value: input.allowedMint ?? null, isSigner: false, isWritable: false },
     lease: { value: input.lease ?? null, isSigner: false, isWritable: true },
-    riderRecord: { value: input.riderRecord ?? null, isSigner: false, isWritable: true },
     systemProgram: { value: input.systemProgram ?? null, isSigner: false, isWritable: false },
   }
   const accounts = originalAccounts as Record<keyof typeof originalAccounts, ResolvedInstructionAccount>
@@ -200,15 +222,24 @@ export async function getCreateLeaseInstructionAsync<
   const args = { ...input }
 
   // Resolve default values.
-  if (!accounts.lease.value) {
-    accounts.lease.value = await findLeasePda(
-      { vinHash: getNonNullResolvedInstructionInput('vinHash', args.vinHash) },
+  if (!accounts.config.value) {
+    accounts.config.value = await findConfigPda({ programAddress })
+  }
+  if (!accounts.registeredFinancier.value) {
+    accounts.registeredFinancier.value = await findRegisteredFinancierPda(
+      { financier: getAddressFromResolvedInstructionAccount('financier', accounts.financier.value) },
       { programAddress },
     )
   }
-  if (!accounts.riderRecord.value) {
-    accounts.riderRecord.value = await findRiderRecordPda(
-      { rider: getAddressFromResolvedInstructionAccount('rider', accounts.rider.value) },
+  if (!accounts.allowedMint.value) {
+    accounts.allowedMint.value = await findAllowedMintPda(
+      { mint: getAddressFromResolvedInstructionAccount('mint', accounts.mint.value) },
+      { programAddress },
+    )
+  }
+  if (!accounts.lease.value) {
+    accounts.lease.value = await findLeasePda(
+      { vinHash: getNonNullResolvedInstructionInput('vinHash', args.vinHash) },
       { programAddress },
     )
   }
@@ -221,8 +252,10 @@ export async function getCreateLeaseInstructionAsync<
       getAccountMeta('financier', accounts.financier),
       getAccountMeta('rider', accounts.rider),
       getAccountMeta('mint', accounts.mint),
+      getAccountMeta('config', accounts.config),
+      getAccountMeta('registeredFinancier', accounts.registeredFinancier),
+      getAccountMeta('allowedMint', accounts.allowedMint),
       getAccountMeta('lease', accounts.lease),
-      getAccountMeta('riderRecord', accounts.riderRecord),
       getAccountMeta('systemProgram', accounts.systemProgram),
     ],
     data: getCreateLeaseInstructionDataEncoder().encode(args as CreateLeaseInstructionDataArgs),
@@ -232,8 +265,13 @@ export async function getCreateLeaseInstructionAsync<
     ResolvedInstructionAccountMeta<TAccountFinancier, InstructionAccountInputAddress<TAccountFinancier>>,
     ResolvedInstructionAccountMeta<TAccountRider, InstructionAccountInputAddress<TAccountRider>>,
     ResolvedInstructionAccountMeta<TAccountMint, InstructionAccountInputAddress<TAccountMint>>,
+    ResolvedInstructionAccountMeta<TAccountConfig, InstructionAccountInputAddress<TAccountConfig>>,
+    ResolvedInstructionAccountMeta<
+      TAccountRegisteredFinancier,
+      InstructionAccountInputAddress<TAccountRegisteredFinancier>
+    >,
+    ResolvedInstructionAccountMeta<TAccountAllowedMint, InstructionAccountInputAddress<TAccountAllowedMint>>,
     ResolvedInstructionAccountMeta<TAccountLease, InstructionAccountInputAddress<TAccountLease>>,
-    ResolvedInstructionAccountMeta<TAccountRiderRecord, InstructionAccountInputAddress<TAccountRiderRecord>>,
     ResolvedInstructionAccountMeta<TAccountSystemProgram, InstructionAccountInputAddress<TAccountSystemProgram>>
   >)
 }
@@ -242,15 +280,20 @@ export type CreateLeaseInput<
   TAccountFinancier extends InstructionSignerInput = InstructionSignerInput,
   TAccountRider extends InstructionAccountInput = InstructionAccountInput,
   TAccountMint extends InstructionAccountInput = InstructionAccountInput,
+  TAccountConfig extends InstructionAccountInput = InstructionAccountInput,
+  TAccountRegisteredFinancier extends InstructionAccountInput = InstructionAccountInput,
+  TAccountAllowedMint extends InstructionAccountInput = InstructionAccountInput,
   TAccountLease extends InstructionAccountInput = InstructionAccountInput,
-  TAccountRiderRecord extends InstructionAccountInput = InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput = InstructionAccountInput,
 > = {
   financier: TAccountFinancier
   rider: TAccountRider
   mint: TAccountMint
+  config: TAccountConfig
+  /** Only registered financiers may open offers (bounds VIN squatting and record farming). */
+  registeredFinancier: TAccountRegisteredFinancier
+  allowedMint: TAccountAllowedMint
   lease: TAccountLease
-  riderRecord: TAccountRiderRecord
   systemProgram?: TAccountSystemProgram
   vinHash: CreateLeaseInstructionDataArgs['vinHash']
   price: CreateLeaseInstructionDataArgs['price']
@@ -263,8 +306,10 @@ export function getCreateLeaseInstruction<
   TAccountFinancier extends InstructionSignerInput,
   TAccountRider extends InstructionAccountInput,
   TAccountMint extends InstructionAccountInput,
+  TAccountConfig extends InstructionAccountInput,
+  TAccountRegisteredFinancier extends InstructionAccountInput,
+  TAccountAllowedMint extends InstructionAccountInput,
   TAccountLease extends InstructionAccountInput,
-  TAccountRiderRecord extends InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput,
   TProgramAddress extends Address = typeof ZIPMOTOR_PROGRAM_ADDRESS,
 >(
@@ -272,8 +317,10 @@ export function getCreateLeaseInstruction<
     TAccountFinancier,
     TAccountRider,
     TAccountMint,
+    TAccountConfig,
+    TAccountRegisteredFinancier,
+    TAccountAllowedMint,
     TAccountLease,
-    TAccountRiderRecord,
     TAccountSystemProgram
   >,
   config?: { programAddress?: TProgramAddress | { readonly address: TProgramAddress } },
@@ -282,8 +329,13 @@ export function getCreateLeaseInstruction<
   ResolvedInstructionAccountMeta<TAccountFinancier, InstructionAccountInputAddress<TAccountFinancier>>,
   ResolvedInstructionAccountMeta<TAccountRider, InstructionAccountInputAddress<TAccountRider>>,
   ResolvedInstructionAccountMeta<TAccountMint, InstructionAccountInputAddress<TAccountMint>>,
+  ResolvedInstructionAccountMeta<TAccountConfig, InstructionAccountInputAddress<TAccountConfig>>,
+  ResolvedInstructionAccountMeta<
+    TAccountRegisteredFinancier,
+    InstructionAccountInputAddress<TAccountRegisteredFinancier>
+  >,
+  ResolvedInstructionAccountMeta<TAccountAllowedMint, InstructionAccountInputAddress<TAccountAllowedMint>>,
   ResolvedInstructionAccountMeta<TAccountLease, InstructionAccountInputAddress<TAccountLease>>,
-  ResolvedInstructionAccountMeta<TAccountRiderRecord, InstructionAccountInputAddress<TAccountRiderRecord>>,
   ResolvedInstructionAccountMeta<TAccountSystemProgram, InstructionAccountInputAddress<TAccountSystemProgram>>
 > {
   // Program address.
@@ -298,8 +350,10 @@ export function getCreateLeaseInstruction<
     financier: { value: input.financier ?? null, isSigner: true, isWritable: true },
     rider: { value: input.rider ?? null, isSigner: false, isWritable: false },
     mint: { value: input.mint ?? null, isSigner: false, isWritable: false },
+    config: { value: input.config ?? null, isSigner: false, isWritable: false },
+    registeredFinancier: { value: input.registeredFinancier ?? null, isSigner: false, isWritable: false },
+    allowedMint: { value: input.allowedMint ?? null, isSigner: false, isWritable: false },
     lease: { value: input.lease ?? null, isSigner: false, isWritable: true },
-    riderRecord: { value: input.riderRecord ?? null, isSigner: false, isWritable: true },
     systemProgram: { value: input.systemProgram ?? null, isSigner: false, isWritable: false },
   }
   const accounts = originalAccounts as Record<keyof typeof originalAccounts, ResolvedInstructionAccount>
@@ -317,8 +371,10 @@ export function getCreateLeaseInstruction<
       getAccountMeta('financier', accounts.financier),
       getAccountMeta('rider', accounts.rider),
       getAccountMeta('mint', accounts.mint),
+      getAccountMeta('config', accounts.config),
+      getAccountMeta('registeredFinancier', accounts.registeredFinancier),
+      getAccountMeta('allowedMint', accounts.allowedMint),
       getAccountMeta('lease', accounts.lease),
-      getAccountMeta('riderRecord', accounts.riderRecord),
       getAccountMeta('systemProgram', accounts.systemProgram),
     ],
     data: getCreateLeaseInstructionDataEncoder().encode(args as CreateLeaseInstructionDataArgs),
@@ -328,8 +384,13 @@ export function getCreateLeaseInstruction<
     ResolvedInstructionAccountMeta<TAccountFinancier, InstructionAccountInputAddress<TAccountFinancier>>,
     ResolvedInstructionAccountMeta<TAccountRider, InstructionAccountInputAddress<TAccountRider>>,
     ResolvedInstructionAccountMeta<TAccountMint, InstructionAccountInputAddress<TAccountMint>>,
+    ResolvedInstructionAccountMeta<TAccountConfig, InstructionAccountInputAddress<TAccountConfig>>,
+    ResolvedInstructionAccountMeta<
+      TAccountRegisteredFinancier,
+      InstructionAccountInputAddress<TAccountRegisteredFinancier>
+    >,
+    ResolvedInstructionAccountMeta<TAccountAllowedMint, InstructionAccountInputAddress<TAccountAllowedMint>>,
     ResolvedInstructionAccountMeta<TAccountLease, InstructionAccountInputAddress<TAccountLease>>,
-    ResolvedInstructionAccountMeta<TAccountRiderRecord, InstructionAccountInputAddress<TAccountRiderRecord>>,
     ResolvedInstructionAccountMeta<TAccountSystemProgram, InstructionAccountInputAddress<TAccountSystemProgram>>
   >)
 }
@@ -343,9 +404,12 @@ export type ParsedCreateLeaseInstruction<
     financier: TAccountMetas[0]
     rider: TAccountMetas[1]
     mint: TAccountMetas[2]
-    lease: TAccountMetas[3]
-    riderRecord: TAccountMetas[4]
-    systemProgram: TAccountMetas[5]
+    config: TAccountMetas[3]
+    /** Only registered financiers may open offers (bounds VIN squatting and record farming). */
+    registeredFinancier: TAccountMetas[4]
+    allowedMint: TAccountMetas[5]
+    lease: TAccountMetas[6]
+    systemProgram: TAccountMetas[7]
   }
   data: CreateLeaseInstructionData
 }
@@ -353,10 +417,10 @@ export type ParsedCreateLeaseInstruction<
 export function parseCreateLeaseInstruction<TProgram extends string, TAccountMetas extends readonly AccountMeta[]>(
   instruction: Instruction<TProgram> & InstructionWithAccounts<TAccountMetas> & InstructionWithData<ReadonlyUint8Array>,
 ): ParsedCreateLeaseInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 6) {
+  if (instruction.accounts.length < 8) {
     throw new SolanaError(SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS, {
       actualAccountMetas: instruction.accounts.length,
-      expectedAccountMetas: 6,
+      expectedAccountMetas: 8,
     })
   }
   let accountIndex = 0
@@ -371,8 +435,10 @@ export function parseCreateLeaseInstruction<TProgram extends string, TAccountMet
       financier: getNextAccount(),
       rider: getNextAccount(),
       mint: getNextAccount(),
+      config: getNextAccount(),
+      registeredFinancier: getNextAccount(),
+      allowedMint: getNextAccount(),
       lease: getNextAccount(),
-      riderRecord: getNextAccount(),
       systemProgram: getNextAccount(),
     },
     data: getCreateLeaseInstructionDataDecoder().decode(instruction.data),

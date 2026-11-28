@@ -1,6 +1,7 @@
 {
   "name": "zipmotor",
   "scripts": {
+    "admin": "jiti anchor/scripts/admin.ts",
     "anchor": "cd anchor && anchor",
     "anchor:build": "cd anchor && anchor build",
     "anchor:deploy:devnet": "cd anchor && anchor build && anchor program deploy --provider.cluster devnet",
@@ -22,6 +23,7 @@
     "lint": "expo lint --fix",
     "lint:check": "expo lint",
     "start": "expo start",
+    "test:local": "anchor/scripts/local-test.sh",
     "web": "expo start --web"
   },
   "displayName": "zipmotor",
@@ -70,6 +72,7 @@
     "@types/react": "~19.3.0",
     "eslint": "^9.25.0",
     "eslint-config-expo": "~58.0.4",
+    "jiti": "^2.7.0",
     "prettier": "^3.9.6",
     "typescript": "~6.0.3",
     "vite": "^8.0.5",

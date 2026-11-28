@@ -36,34 +36,96 @@ import {
   type SelfPlanAndSendFunctions,
 } from '@solana/kit/program-client-core'
 import {
+  getAllowedMintCodec,
+  getConfigCodec,
   getLeaseCodec,
+  getRegisteredFinancierCodec,
   getRiderRecordCodec,
+  type AllowedMint,
+  type AllowedMintArgs,
+  type Config,
+  type ConfigArgs,
   type Lease,
   type LeaseArgs,
+  type RegisteredFinancier,
+  type RegisteredFinancierArgs,
   type RiderRecord,
   type RiderRecordArgs,
 } from '../accounts'
 import {
+  getAcceptLeaseInstructionAsync,
+  getAllowMintInstructionAsync,
+  getCancelOfferInstruction,
+  getCloseLeaseInstruction,
   getCreateLeaseInstructionAsync,
+  getDeclineOfferInstruction,
+  getDisallowMintInstructionAsync,
+  getExpireOfferInstructionAsync,
+  getInitConfigInstructionAsync,
   getMarkDefaultInstruction,
   getPayInstallmentInstruction,
+  getRegisterFinancierInstructionAsync,
+  getRevokeFinancierInstructionAsync,
+  getSetImmobilizedInstruction,
+  parseAcceptLeaseInstruction,
+  parseAllowMintInstruction,
+  parseCancelOfferInstruction,
+  parseCloseLeaseInstruction,
   parseCreateLeaseInstruction,
+  parseDeclineOfferInstruction,
+  parseDisallowMintInstruction,
+  parseExpireOfferInstruction,
+  parseInitConfigInstruction,
   parseMarkDefaultInstruction,
   parsePayInstallmentInstruction,
+  parseRegisterFinancierInstruction,
+  parseRevokeFinancierInstruction,
+  parseSetImmobilizedInstruction,
+  type AcceptLeaseAsyncInput,
+  type AllowMintAsyncInput,
+  type CancelOfferInput,
+  type CloseLeaseInput,
   type CreateLeaseAsyncInput,
+  type DeclineOfferInput,
+  type DisallowMintAsyncInput,
+  type ExpireOfferAsyncInput,
+  type InitConfigAsyncInput,
   type MarkDefaultInput,
+  type ParsedAcceptLeaseInstruction,
+  type ParsedAllowMintInstruction,
+  type ParsedCancelOfferInstruction,
+  type ParsedCloseLeaseInstruction,
   type ParsedCreateLeaseInstruction,
+  type ParsedDeclineOfferInstruction,
+  type ParsedDisallowMintInstruction,
+  type ParsedExpireOfferInstruction,
+  type ParsedInitConfigInstruction,
   type ParsedMarkDefaultInstruction,
   type ParsedPayInstallmentInstruction,
+  type ParsedRegisterFinancierInstruction,
+  type ParsedRevokeFinancierInstruction,
+  type ParsedSetImmobilizedInstruction,
   type PayInstallmentInput,
+  type RegisterFinancierAsyncInput,
+  type RevokeFinancierAsyncInput,
+  type SetImmobilizedInput,
 } from '../instructions'
-import { findLeasePda, findRiderRecordPda } from '../pdas'
+import {
+  findAllowedMintPda,
+  findConfigPda,
+  findLeasePda,
+  findRegisteredFinancierPda,
+  findRiderRecordPda,
+} from '../pdas'
 
 export const ZIPMOTOR_PROGRAM_ADDRESS =
   'EhHkkSYS98A8oY1tpFJh3B9g6cG1JbJkD3hLdod7qNxq' as Address<'EhHkkSYS98A8oY1tpFJh3B9g6cG1JbJkD3hLdod7qNxq'>
 
 export enum ZipmotorAccount {
+  AllowedMint,
+  Config,
   Lease,
+  RegisteredFinancier,
   RiderRecord,
 }
 
@@ -72,11 +134,38 @@ export function identifyZipmotorAccount(account: { data: ReadonlyUint8Array } | 
   if (
     containsBytes(
       data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([173, 229, 179, 46, 121, 164, 247, 6])),
+      0,
+    )
+  ) {
+    return ZipmotorAccount.AllowedMint
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([155, 12, 170, 224, 30, 250, 204, 130])),
+      0,
+    )
+  ) {
+    return ZipmotorAccount.Config
+  }
+  if (
+    containsBytes(
+      data,
       fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([14, 103, 218, 61, 248, 234, 105, 84])),
       0,
     )
   ) {
     return ZipmotorAccount.Lease
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([211, 13, 134, 11, 199, 120, 115, 74])),
+      0,
+    )
+  ) {
+    return ZipmotorAccount.RegisteredFinancier
   }
   if (
     containsBytes(
@@ -93,10 +182,129 @@ export function identifyZipmotorAccount(account: { data: ReadonlyUint8Array } | 
   })
 }
 
+export enum ZipmotorEvent {
+  ImmobilizedSet,
+  InstallmentPaid,
+  LeaseAccepted,
+  LeaseClosed,
+  LeaseCompleted,
+  LeaseDefaulted,
+  LeaseOffered,
+  OfferCancelled,
+  OfferDeclined,
+  OfferExpired,
+}
+
+export function identifyZipmotorEvent(event: { data: ReadonlyUint8Array } | ReadonlyUint8Array): ZipmotorEvent {
+  const data = 'data' in event ? event.data : event
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([130, 208, 196, 223, 36, 80, 42, 28])),
+      0,
+    )
+  ) {
+    return ZipmotorEvent.ImmobilizedSet
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([247, 32, 44, 43, 84, 76, 215, 84])),
+      0,
+    )
+  ) {
+    return ZipmotorEvent.InstallmentPaid
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([141, 159, 108, 11, 12, 69, 28, 62])),
+      0,
+    )
+  ) {
+    return ZipmotorEvent.LeaseAccepted
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([75, 156, 130, 204, 31, 95, 218, 182])),
+      0,
+    )
+  ) {
+    return ZipmotorEvent.LeaseClosed
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([194, 61, 116, 231, 250, 125, 89, 59])),
+      0,
+    )
+  ) {
+    return ZipmotorEvent.LeaseCompleted
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([226, 7, 17, 172, 211, 133, 104, 214])),
+      0,
+    )
+  ) {
+    return ZipmotorEvent.LeaseDefaulted
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([194, 163, 184, 225, 179, 30, 10, 158])),
+      0,
+    )
+  ) {
+    return ZipmotorEvent.LeaseOffered
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([45, 42, 175, 214, 51, 192, 154, 9])),
+      0,
+    )
+  ) {
+    return ZipmotorEvent.OfferCancelled
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([195, 156, 18, 179, 108, 88, 18, 3])),
+      0,
+    )
+  ) {
+    return ZipmotorEvent.OfferDeclined
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([50, 165, 49, 70, 32, 186, 35, 229])),
+      0,
+    )
+  ) {
+    return ZipmotorEvent.OfferExpired
+  }
+  throw new Error('The provided event could not be identified as a zipmotor event.')
+}
+
 export enum ZipmotorInstruction {
+  AcceptLease,
+  AllowMint,
+  CancelOffer,
+  CloseLease,
   CreateLease,
+  DeclineOffer,
+  DisallowMint,
+  ExpireOffer,
+  InitConfig,
   MarkDefault,
   PayInstallment,
+  RegisterFinancier,
+  RevokeFinancier,
+  SetImmobilized,
 }
 
 export function identifyZipmotorInstruction(
@@ -106,11 +314,83 @@ export function identifyZipmotorInstruction(
   if (
     containsBytes(
       data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([73, 241, 95, 119, 218, 242, 102, 155])),
+      0,
+    )
+  ) {
+    return ZipmotorInstruction.AcceptLease
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([240, 28, 240, 70, 124, 240, 245, 225])),
+      0,
+    )
+  ) {
+    return ZipmotorInstruction.AllowMint
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([92, 203, 223, 40, 92, 89, 53, 119])),
+      0,
+    )
+  ) {
+    return ZipmotorInstruction.CancelOffer
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([255, 18, 132, 70, 221, 92, 32, 155])),
+      0,
+    )
+  ) {
+    return ZipmotorInstruction.CloseLease
+  }
+  if (
+    containsBytes(
+      data,
       fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([158, 42, 229, 17, 202, 87, 68, 148])),
       0,
     )
   ) {
     return ZipmotorInstruction.CreateLease
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([204, 98, 121, 232, 122, 145, 35, 96])),
+      0,
+    )
+  ) {
+    return ZipmotorInstruction.DeclineOffer
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([75, 176, 193, 187, 34, 158, 118, 121])),
+      0,
+    )
+  ) {
+    return ZipmotorInstruction.DisallowMint
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([161, 133, 120, 51, 0, 201, 224, 248])),
+      0,
+    )
+  ) {
+    return ZipmotorInstruction.ExpireOffer
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([23, 235, 115, 232, 168, 96, 1, 231])),
+      0,
+    )
+  ) {
+    return ZipmotorInstruction.InitConfig
   }
   if (
     containsBytes(
@@ -130,6 +410,33 @@ export function identifyZipmotorInstruction(
   ) {
     return ZipmotorInstruction.PayInstallment
   }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([200, 47, 113, 39, 235, 193, 234, 194])),
+      0,
+    )
+  ) {
+    return ZipmotorInstruction.RegisterFinancier
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([223, 172, 255, 88, 88, 117, 168, 23])),
+      0,
+    )
+  ) {
+    return ZipmotorInstruction.RevokeFinancier
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(new Uint8Array([82, 56, 152, 125, 252, 78, 166, 9])),
+      0,
+    )
+  ) {
+    return ZipmotorInstruction.SetImmobilized
+  }
   throw new SolanaError(SOLANA_ERROR__PROGRAM_CLIENTS__FAILED_TO_IDENTIFY_INSTRUCTION, {
     instructionData: data,
     programName: 'zipmotor',
@@ -137,18 +444,61 @@ export function identifyZipmotorInstruction(
 }
 
 export type ParsedZipmotorInstruction<TProgram extends string = 'EhHkkSYS98A8oY1tpFJh3B9g6cG1JbJkD3hLdod7qNxq'> =
+  | ({ instructionType: ZipmotorInstruction.AcceptLease } & ParsedAcceptLeaseInstruction<TProgram>)
+  | ({ instructionType: ZipmotorInstruction.AllowMint } & ParsedAllowMintInstruction<TProgram>)
+  | ({ instructionType: ZipmotorInstruction.CancelOffer } & ParsedCancelOfferInstruction<TProgram>)
+  | ({ instructionType: ZipmotorInstruction.CloseLease } & ParsedCloseLeaseInstruction<TProgram>)
   | ({ instructionType: ZipmotorInstruction.CreateLease } & ParsedCreateLeaseInstruction<TProgram>)
+  | ({ instructionType: ZipmotorInstruction.DeclineOffer } & ParsedDeclineOfferInstruction<TProgram>)
+  | ({ instructionType: ZipmotorInstruction.DisallowMint } & ParsedDisallowMintInstruction<TProgram>)
+  | ({ instructionType: ZipmotorInstruction.ExpireOffer } & ParsedExpireOfferInstruction<TProgram>)
+  | ({ instructionType: ZipmotorInstruction.InitConfig } & ParsedInitConfigInstruction<TProgram>)
   | ({ instructionType: ZipmotorInstruction.MarkDefault } & ParsedMarkDefaultInstruction<TProgram>)
   | ({ instructionType: ZipmotorInstruction.PayInstallment } & ParsedPayInstallmentInstruction<TProgram>)
+  | ({ instructionType: ZipmotorInstruction.RegisterFinancier } & ParsedRegisterFinancierInstruction<TProgram>)
+  | ({ instructionType: ZipmotorInstruction.RevokeFinancier } & ParsedRevokeFinancierInstruction<TProgram>)
+  | ({ instructionType: ZipmotorInstruction.SetImmobilized } & ParsedSetImmobilizedInstruction<TProgram>)
 
 export function parseZipmotorInstruction<TProgram extends string>(
   instruction: Instruction<TProgram> & InstructionWithData<ReadonlyUint8Array>,
 ): ParsedZipmotorInstruction<TProgram> {
   const instructionType = identifyZipmotorInstruction(instruction)
   switch (instructionType) {
+    case ZipmotorInstruction.AcceptLease: {
+      assertIsInstructionWithAccounts(instruction)
+      return { instructionType: ZipmotorInstruction.AcceptLease, ...parseAcceptLeaseInstruction(instruction) }
+    }
+    case ZipmotorInstruction.AllowMint: {
+      assertIsInstructionWithAccounts(instruction)
+      return { instructionType: ZipmotorInstruction.AllowMint, ...parseAllowMintInstruction(instruction) }
+    }
+    case ZipmotorInstruction.CancelOffer: {
+      assertIsInstructionWithAccounts(instruction)
+      return { instructionType: ZipmotorInstruction.CancelOffer, ...parseCancelOfferInstruction(instruction) }
+    }
+    case ZipmotorInstruction.CloseLease: {
+      assertIsInstructionWithAccounts(instruction)
+      return { instructionType: ZipmotorInstruction.CloseLease, ...parseCloseLeaseInstruction(instruction) }
+    }
     case ZipmotorInstruction.CreateLease: {
       assertIsInstructionWithAccounts(instruction)
       return { instructionType: ZipmotorInstruction.CreateLease, ...parseCreateLeaseInstruction(instruction) }
+    }
+    case ZipmotorInstruction.DeclineOffer: {
+      assertIsInstructionWithAccounts(instruction)
+      return { instructionType: ZipmotorInstruction.DeclineOffer, ...parseDeclineOfferInstruction(instruction) }
+    }
+    case ZipmotorInstruction.DisallowMint: {
+      assertIsInstructionWithAccounts(instruction)
+      return { instructionType: ZipmotorInstruction.DisallowMint, ...parseDisallowMintInstruction(instruction) }
+    }
+    case ZipmotorInstruction.ExpireOffer: {
+      assertIsInstructionWithAccounts(instruction)
+      return { instructionType: ZipmotorInstruction.ExpireOffer, ...parseExpireOfferInstruction(instruction) }
+    }
+    case ZipmotorInstruction.InitConfig: {
+      assertIsInstructionWithAccounts(instruction)
+      return { instructionType: ZipmotorInstruction.InitConfig, ...parseInitConfigInstruction(instruction) }
     }
     case ZipmotorInstruction.MarkDefault: {
       assertIsInstructionWithAccounts(instruction)
@@ -157,6 +507,21 @@ export function parseZipmotorInstruction<TProgram extends string>(
     case ZipmotorInstruction.PayInstallment: {
       assertIsInstructionWithAccounts(instruction)
       return { instructionType: ZipmotorInstruction.PayInstallment, ...parsePayInstallmentInstruction(instruction) }
+    }
+    case ZipmotorInstruction.RegisterFinancier: {
+      assertIsInstructionWithAccounts(instruction)
+      return {
+        instructionType: ZipmotorInstruction.RegisterFinancier,
+        ...parseRegisterFinancierInstruction(instruction),
+      }
+    }
+    case ZipmotorInstruction.RevokeFinancier: {
+      assertIsInstructionWithAccounts(instruction)
+      return { instructionType: ZipmotorInstruction.RevokeFinancier, ...parseRevokeFinancierInstruction(instruction) }
+    }
+    case ZipmotorInstruction.SetImmobilized: {
+      assertIsInstructionWithAccounts(instruction)
+      return { instructionType: ZipmotorInstruction.SetImmobilized, ...parseSetImmobilizedInstruction(instruction) }
     }
     default:
       throw new SolanaError(SOLANA_ERROR__PROGRAM_CLIENTS__UNRECOGNIZED_INSTRUCTION_TYPE, {
@@ -176,15 +541,51 @@ export type ZipmotorPlugin = {
 }
 
 export type ZipmotorPluginAccounts = {
+  allowedMint: ReturnType<typeof getAllowedMintCodec> & SelfFetchFunctions<AllowedMintArgs, AllowedMint>
+  config: ReturnType<typeof getConfigCodec> & SelfFetchFunctions<ConfigArgs, Config>
   lease: ReturnType<typeof getLeaseCodec> & SelfFetchFunctions<LeaseArgs, Lease>
+  registeredFinancier: ReturnType<typeof getRegisteredFinancierCodec> &
+    SelfFetchFunctions<RegisteredFinancierArgs, RegisteredFinancier>
   riderRecord: ReturnType<typeof getRiderRecordCodec> & SelfFetchFunctions<RiderRecordArgs, RiderRecord>
 }
 
 export type ZipmotorPluginInstructions = {
+  acceptLease: (
+    input: AcceptLeaseAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getAcceptLeaseInstructionAsync> & SelfPlanAndSendFunctions
+  allowMint: (
+    input: AllowMintAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getAllowMintInstructionAsync> & SelfPlanAndSendFunctions
+  cancelOffer: (
+    input: CancelOfferInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getCancelOfferInstruction> & SelfPlanAndSendFunctions
+  closeLease: (
+    input: CloseLeaseInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getCloseLeaseInstruction> & SelfPlanAndSendFunctions
   createLease: (
     input: CreateLeaseAsyncInput,
     config?: { programAddress?: Address | HasAddress },
   ) => ReturnType<typeof getCreateLeaseInstructionAsync> & SelfPlanAndSendFunctions
+  declineOffer: (
+    input: DeclineOfferInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getDeclineOfferInstruction> & SelfPlanAndSendFunctions
+  disallowMint: (
+    input: DisallowMintAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getDisallowMintInstructionAsync> & SelfPlanAndSendFunctions
+  expireOffer: (
+    input: ExpireOfferAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getExpireOfferInstructionAsync> & SelfPlanAndSendFunctions
+  initConfig: (
+    input: InitConfigAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getInitConfigInstructionAsync> & SelfPlanAndSendFunctions
   markDefault: (
     input: MarkDefaultInput,
     config?: { programAddress?: Address | HasAddress },
@@ -193,9 +594,27 @@ export type ZipmotorPluginInstructions = {
     input: MakeOptional<PayInstallmentInput, 'payer'>,
     config?: { programAddress?: Address | HasAddress },
   ) => ReturnType<typeof getPayInstallmentInstruction> & SelfPlanAndSendFunctions
+  registerFinancier: (
+    input: RegisterFinancierAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getRegisterFinancierInstructionAsync> & SelfPlanAndSendFunctions
+  revokeFinancier: (
+    input: RevokeFinancierAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getRevokeFinancierInstructionAsync> & SelfPlanAndSendFunctions
+  setImmobilized: (
+    input: SetImmobilizedInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getSetImmobilizedInstruction> & SelfPlanAndSendFunctions
 }
 
-export type ZipmotorPluginPdas = { lease: typeof findLeasePda; riderRecord: typeof findRiderRecordPda }
+export type ZipmotorPluginPdas = {
+  riderRecord: typeof findRiderRecordPda
+  config: typeof findConfigPda
+  allowedMint: typeof findAllowedMintPda
+  registeredFinancier: typeof findRegisteredFinancierPda
+  lease: typeof findLeasePda
+}
 
 export type ZipmotorPluginRequirements = ClientWithRpc<GetAccountInfoApi & GetMultipleAccountsApi> &
   ClientWithPayer &
@@ -207,14 +626,73 @@ export function zipmotorProgram(config: { programAddress?: Address | HasAddress 
     return extendClient(client, {
       zipmotor: <ZipmotorPlugin>{
         accounts: {
+          allowedMint: addSelfFetchFunctions(client, getAllowedMintCodec()),
+          config: addSelfFetchFunctions(client, getConfigCodec()),
           lease: addSelfFetchFunctions(client, getLeaseCodec()),
+          registeredFinancier: addSelfFetchFunctions(client, getRegisteredFinancierCodec()),
           riderRecord: addSelfFetchFunctions(client, getRiderRecordCodec()),
         },
         instructions: {
+          acceptLease: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getAcceptLeaseInstructionAsync(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          allowMint: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getAllowMintInstructionAsync(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          cancelOffer: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getCancelOfferInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          closeLease: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getCloseLeaseInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
           createLease: (input, instructionConfig) =>
             addSelfPlanAndSendFunctions(
               client,
               getCreateLeaseInstructionAsync(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          declineOffer: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getDeclineOfferInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          disallowMint: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getDisallowMintInstructionAsync(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          expireOffer: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getExpireOfferInstructionAsync(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          initConfig: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getInitConfigInstructionAsync(input, {
                 programAddress: instructionConfig?.programAddress ?? config.programAddress,
               }),
             ),
@@ -233,12 +711,38 @@ export function zipmotorProgram(config: { programAddress?: Address | HasAddress 
                 { programAddress: instructionConfig?.programAddress ?? config.programAddress },
               ),
             ),
+          registerFinancier: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getRegisterFinancierInstructionAsync(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          revokeFinancier: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getRevokeFinancierInstructionAsync(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          setImmobilized: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getSetImmobilizedInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
         },
         pdas: {
-          lease: (seeds, pdaConfig) =>
-            findLeasePda(seeds, { programAddress: pdaConfig?.programAddress ?? config.programAddress }),
           riderRecord: (seeds, pdaConfig) =>
             findRiderRecordPda(seeds, { programAddress: pdaConfig?.programAddress ?? config.programAddress }),
+          config: (pdaConfig) => findConfigPda({ programAddress: pdaConfig?.programAddress ?? config.programAddress }),
+          allowedMint: (seeds, pdaConfig) =>
+            findAllowedMintPda(seeds, { programAddress: pdaConfig?.programAddress ?? config.programAddress }),
+          registeredFinancier: (seeds, pdaConfig) =>
+            findRegisteredFinancierPda(seeds, { programAddress: pdaConfig?.programAddress ?? config.programAddress }),
+          lease: (seeds, pdaConfig) =>
+            findLeasePda(seeds, { programAddress: pdaConfig?.programAddress ?? config.programAddress }),
         },
         identifyAccount: identifyZipmotorAccount,
         identifyInstruction: identifyZipmotorInstruction,

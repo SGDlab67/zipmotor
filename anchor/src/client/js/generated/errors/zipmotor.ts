@@ -23,12 +23,36 @@ export const ZIPMOTOR_ERROR__ALREADY_COMPLETED = 0x1771 // 6001
 export const ZIPMOTOR_ERROR__NOT_PAST_DUE = 0x1772 // 6002
 /** NotActive: Lease is not active */
 export const ZIPMOTOR_ERROR__NOT_ACTIVE = 0x1773 // 6003
+/** NotOffered: Lease is not an open offer */
+export const ZIPMOTOR_ERROR__NOT_OFFERED = 0x1774 // 6004
+/** TermsMismatch: Lease terms differ from what the rider accepted */
+export const ZIPMOTOR_ERROR__TERMS_MISMATCH = 0x1775 // 6005
+/** NotLockable: Lease can only be immobilized when defaulted or past due and grace */
+export const ZIPMOTOR_ERROR__NOT_LOCKABLE = 0x1776 // 6006
+/** Overflow: Arithmetic overflow */
+export const ZIPMOTOR_ERROR__OVERFLOW = 0x1777 // 6007
+/** NotClosable: Lease can only be closed when completed, or defaulted, unlocked and past the cure window */
+export const ZIPMOTOR_ERROR__NOT_CLOSABLE = 0x1778 // 6008
+/** UnsupportedMint: Mint has a Token-2022 extension that can block or alter payments */
+export const ZIPMOTOR_ERROR__UNSUPPORTED_MINT = 0x1779 // 6009
+/** OfferNotExpired: Offer has not expired yet */
+export const ZIPMOTOR_ERROR__OFFER_NOT_EXPIRED = 0x177a // 6010
+/** NotUpgradeAuthority: Signer is not the program upgrade authority */
+export const ZIPMOTOR_ERROR__NOT_UPGRADE_AUTHORITY = 0x177b // 6011
 
 export type ZipmotorError =
   | typeof ZIPMOTOR_ERROR__ALREADY_COMPLETED
   | typeof ZIPMOTOR_ERROR__INVALID_TERMS
   | typeof ZIPMOTOR_ERROR__NOT_ACTIVE
+  | typeof ZIPMOTOR_ERROR__NOT_CLOSABLE
+  | typeof ZIPMOTOR_ERROR__NOT_LOCKABLE
+  | typeof ZIPMOTOR_ERROR__NOT_OFFERED
   | typeof ZIPMOTOR_ERROR__NOT_PAST_DUE
+  | typeof ZIPMOTOR_ERROR__NOT_UPGRADE_AUTHORITY
+  | typeof ZIPMOTOR_ERROR__OFFER_NOT_EXPIRED
+  | typeof ZIPMOTOR_ERROR__OVERFLOW
+  | typeof ZIPMOTOR_ERROR__TERMS_MISMATCH
+  | typeof ZIPMOTOR_ERROR__UNSUPPORTED_MINT
 
 let zipmotorErrorMessages: Record<ZipmotorError, string> | undefined
 if (process.env['NODE_ENV'] !== 'production') {
@@ -36,7 +60,15 @@ if (process.env['NODE_ENV'] !== 'production') {
     [ZIPMOTOR_ERROR__ALREADY_COMPLETED]: `Lease is already completed`,
     [ZIPMOTOR_ERROR__INVALID_TERMS]: `Lease terms are invalid`,
     [ZIPMOTOR_ERROR__NOT_ACTIVE]: `Lease is not active`,
+    [ZIPMOTOR_ERROR__NOT_CLOSABLE]: `Lease can only be closed when completed, or defaulted, unlocked and past the cure window`,
+    [ZIPMOTOR_ERROR__NOT_LOCKABLE]: `Lease can only be immobilized when defaulted or past due and grace`,
+    [ZIPMOTOR_ERROR__NOT_OFFERED]: `Lease is not an open offer`,
     [ZIPMOTOR_ERROR__NOT_PAST_DUE]: `Lease is not past due yet`,
+    [ZIPMOTOR_ERROR__NOT_UPGRADE_AUTHORITY]: `Signer is not the program upgrade authority`,
+    [ZIPMOTOR_ERROR__OFFER_NOT_EXPIRED]: `Offer has not expired yet`,
+    [ZIPMOTOR_ERROR__OVERFLOW]: `Arithmetic overflow`,
+    [ZIPMOTOR_ERROR__TERMS_MISMATCH]: `Lease terms differ from what the rider accepted`,
+    [ZIPMOTOR_ERROR__UNSUPPORTED_MINT]: `Mint has a Token-2022 extension that can block or alter payments`,
   }
 }
 

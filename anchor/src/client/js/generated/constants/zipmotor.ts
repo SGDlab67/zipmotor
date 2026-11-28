@@ -8,6 +8,16 @@
 
 import type { ReadonlyUint8Array } from '@solana/kit'
 
+export const ALLOWED_MINT_SEED: ReadonlyUint8Array = new Uint8Array([
+  97, 108, 108, 111, 119, 101, 100, 95, 109, 105, 110, 116,
+])
+
+export const CONFIG_SEED: ReadonlyUint8Array = new Uint8Array([99, 111, 110, 102, 105, 103])
+
+export const FINANCIER_SEED: ReadonlyUint8Array = new Uint8Array([102, 105, 110, 97, 110, 99, 105, 101, 114])
+
 export const LEASE_SEED: ReadonlyUint8Array = new Uint8Array([108, 101, 97, 115, 101])
+
+export const MAX_TERM_SECS: bigint = 316224000n
 
 export const RIDER_SEED: ReadonlyUint8Array = new Uint8Array([114, 105, 100, 101, 114])

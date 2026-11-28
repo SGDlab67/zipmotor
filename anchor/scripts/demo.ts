@@ -25,9 +25,17 @@ import {
   fetchRiderRecord,
   findLeasePda,
   findRiderRecordPda,
+  fetchMaybeConfig,
+  fetchMaybeLease,
+  findConfigPda,
+  getAcceptLeaseInstructionAsync,
+  getAllowMintInstructionAsync,
+  getCancelOfferInstruction,
   getCreateLeaseInstructionAsync,
   getMarkDefaultInstruction,
   getPayInstallmentInstruction,
+  getRegisterFinancierInstructionAsync,
+  getSetImmobilizedInstruction,
   LeaseStatus,
 } from '../src'
 
@@ -36,7 +44,13 @@ import {
 const rpcUrl = process.env.ANCHOR_PROVIDER_URL ?? 'https://api.devnet.solana.com'
 const keysDir = process.env.DEMO_KEYS_DIR ?? join(tmpdir(), 'zipmotor-demo-keys') // never inside the repo
 const rpc = createSolanaRpc(rpcUrl)
-const rpcSubscriptions = createSolanaRpcSubscriptions(rpcUrl.replace('https', 'wss').replace('http', 'ws'))
+// solana-test-validator serves websockets on rpc port + 1.
+const rpcSubscriptions = createSolanaRpcSubscriptions(
+  rpcUrl.replace('https', 'wss').replace('http', 'ws').replace(':8899', ':8900'),
+)
+const explorerCluster = rpcUrl.includes('devnet')
+  ? 'cluster=devnet'
+  : `cluster=custom&customUrl=${encodeURIComponent(rpcUrl)}`
 const sendAndConfirm = sendAndConfirmTransactionFactory({ rpc, rpcSubscriptions })
 
 const PERIOD = 20n
@@ -49,7 +63,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 // Pretty-print an account: bigints as strings, no discriminator, vinHash as hex, status by name.
 const show = (v: Record<string, unknown>) => {
   const { discriminator, vinHash, status, ...rest } = v
-  const out = { ...rest, ...(vinHash ? { vinHash: Buffer.from(vinHash as Uint8Array).toString('hex') } : {}), ...(status !== undefined ? { status: LeaseStatus[status as number] } : {}) }
+  const out = {
+    ...rest,
+    ...(vinHash ? { vinHash: Buffer.from(vinHash as Uint8Array).toString('hex') } : {}),
+    ...(status !== undefined ? { status: LeaseStatus[status as number] } : {}),
+  }
   return JSON.stringify(out, (_, x) => (typeof x === 'bigint' ? x.toString() : x), 2)
 }
 const sigs: [string, string][] = []
@@ -68,7 +86,7 @@ async function send(label: string, instruction: Instruction, payer: KeyPairSigne
   await sendAndConfirm(tx, { commitment: 'confirmed', skipPreflight: false })
   const sig = getSignatureFromTransaction(tx)
   sigs.push([label, sig])
-  console.log(`[tx] ${label}: https://explorer.solana.com/tx/${sig}?cluster=devnet`)
+  console.log(`[tx] ${label}: https://explorer.solana.com/tx/${sig}?${explorerCluster}`)
   return sig
 }
 
@@ -78,7 +96,7 @@ async function newKey(name: string) {
   return createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(file, 'utf8'))))
 }
 
-it('devnet demo: create_lease, pay_installment x2, mark_default', async () => {
+it('devnet demo: offer, accept, pay x2; default, immobilize, cure; cancel an offer', async () => {
   mkdirSync(keysDir, { recursive: true })
   const [financier, rider, caller] = [await newKey('financier'), await newKey('rider'), await newKey('caller')]
   console.log(`keys in ${keysDir}\nfinancier ${financier.address}\nrider ${rider.address}`)
@@ -86,42 +104,70 @@ it('devnet demo: create_lease, pay_installment x2, mark_default', async () => {
 
   const mint = sh('spl-token create-token --decimals 6').match(/Address:\s+(\w+)/)![1] as Address
   const ata = (owner: Address) =>
-    sh(`spl-token create-account ${mint} --owner ${owner} --fee-payer ${homedir()}/.config/solana/id.json`).match(/Creating account (\w+)/)![1] as Address
+    sh(`spl-token create-account ${mint} --owner ${owner} --fee-payer ${homedir()}/.config/solana/id.json`).match(
+      /Creating account (\w+)/,
+    )![1] as Address
   const riderToken = ata(rider.address)
   const financierToken = ata(financier.address)
   sh(`spl-token mint ${mint} 10 ${riderToken}`)
   console.log(`mint ${mint} (6 decimals), 10 minted to rider`)
 
+  // 0. the CLI wallet, as config admin, registers the fresh financier and allowlists the fresh mint
+  const config = await fetchMaybeConfig(rpc, (await findConfigPda())[0])
+  if (!config.exists) throw new Error('no config on this cluster: run npm run admin -- init-config ... first (DEMO.md)')
+  console.log('config', show(config.data as unknown as Record<string, unknown>))
+  const admin = await createKeyPairSignerFromBytes(
+    Uint8Array.from(JSON.parse(readFileSync(join(homedir(), '.config/solana/id.json'), 'utf8'))),
+  )
+  await send(
+    'register_financier',
+    await getRegisterFinancierInstructionAsync({ admin, financier: financier.address }),
+    admin,
+  )
+  await send('allow_mint', await getAllowMintInstructionAsync({ admin, mint }), admin)
+
   const [riderRecord] = await findRiderRecordPda({ rider: rider.address })
+  const terms = { price: PRICE, installment: INSTALLMENT, periodSecs: PERIOD, graceSecs: GRACE }
   const vin = () => crypto.getRandomValues(new Uint8Array(32))
-  const create = async (label: string, vinHash: Uint8Array) => {
+  const offer = async (name: string) => {
+    const vinHash = vin()
     await send(
-      label,
-      await getCreateLeaseInstructionAsync({
-        financier, rider: rider.address, mint, vinHash, price: PRICE, installment: INSTALLMENT, periodSecs: PERIOD, graceSecs: GRACE,
-      }),
+      `create_lease ${name} (offer)`,
+      await getCreateLeaseInstructionAsync({ financier, rider: rider.address, mint, vinHash, ...terms }),
       financier,
     )
     return (await findLeasePda({ vinHash }))[0]
   }
-
-  // 1. lease A, two on-time payments
-  const leaseA = await create('create_lease A', vin())
-  console.log('lease A', leaseA, show((await fetchLease(rpc, leaseA)).data))
-  for (const n of [1, 2]) {
-    await send(
-      `pay_installment A #${n}`,
-      getPayInstallmentInstruction({ payer: rider, lease: leaseA, riderRecord, mint, payerToken: riderToken, financierToken }),
+  const accept = async (name: string, lease: Address) =>
+    send(
+      `accept_lease ${name}`,
+      await getAcceptLeaseInstructionAsync({ rider, financier: financier.address, mint, lease, ...terms }),
       rider,
     )
-    console.log(`after payment ${n}: lease`, show((await fetchLease(rpc, leaseA)).data), 'rider record', show((await fetchRiderRecord(rpc, riderRecord)).data))
+  const pay = (label: string, lease: Address) =>
+    send(
+      label,
+      getPayInstallmentInstruction({ payer: rider, lease, riderRecord, mint, payerToken: riderToken, financierToken }),
+      rider,
+    )
+  const record = async () => show((await fetchRiderRecord(rpc, riderRecord)).data)
+
+  // 1. lease A: offered (rider record not created), accepted by the rider, two on-time payments
+  const leaseA = await offer('A')
+  console.log('lease A offered', show((await fetchLease(rpc, leaseA)).data))
+  await accept('A', leaseA)
+  console.log('lease A accepted', show((await fetchLease(rpc, leaseA)).data), 'rider record', await record())
+  for (const n of [1, 2]) {
+    await pay(`pay_installment A #${n}`, leaseA)
+    console.log(`after payment ${n}: lease`, show((await fetchLease(rpc, leaseA)).data), 'rider record', await record())
   }
   const a = (await fetchLease(rpc, leaseA)).data
   expect(a.paid).toBe(INSTALLMENT * 2n)
   expect(a.status).toBe(LeaseStatus.Active)
 
-  // 2. lease B, never paid: mark_default is rejected until due + grace passes
-  const leaseB = await create('create_lease B', vin())
+  // 2. lease B: accepted, never paid. mark_default is rejected until due + grace passes
+  const leaseB = await offer('B')
+  await accept('B', leaseB)
   const mark = getMarkDefaultInstruction({ caller, lease: leaseB, riderRecord })
   await expect(send('mark_default B (too early, should fail)', mark, caller)).rejects.toThrow()
   console.log('mark_default before due+grace: rejected as expected')
@@ -129,13 +175,32 @@ it('devnet demo: create_lease, pay_installment x2, mark_default', async () => {
   console.log(`waiting ${wait}s for lease B to pass due + grace...`)
   await sleep(wait * 1000)
   await send('mark_default B', mark, caller)
-  const b = (await fetchLease(rpc, leaseB)).data
-  const r = (await fetchRiderRecord(rpc, riderRecord)).data
-  console.log('lease B', show(b), 'rider record', show(r))
+  await send(
+    'set_immobilized B true',
+    getSetImmobilizedInstruction({ financier, lease: leaseB, value: true }),
+    financier,
+  )
+  let b = (await fetchLease(rpc, leaseB)).data
+  console.log('lease B defaulted + immobilized', show(b), 'rider record', await record())
   expect(b.status).toBe(LeaseStatus.Defaulted)
-  expect(r.defaults).toBe(1)
-  expect(r.onTime).toBe(2)
+  expect(b.immobilized).toBe(true)
+  expect((await fetchRiderRecord(rpc, riderRecord)).data.defaults).toBe(1)
+
+  // 3. the rider cures B with a late payment: Active again, lock signal cleared
+  await pay('pay_installment B (late, cures)', leaseB)
+  b = (await fetchLease(rpc, leaseB)).data
+  const r = (await fetchRiderRecord(rpc, riderRecord)).data
+  console.log('lease B cured', show(b), 'rider record', show(r))
+  expect(b.status).toBe(LeaseStatus.Active)
+  expect(b.immobilized).toBe(false)
+  expect(r).toMatchObject({ onTime: 2, late: 1, defaults: 1 })
+
+  // 4. lease C: offered, then withdrawn by the financier before the rider accepts
+  const leaseC = await offer('C')
+  await send('cancel_offer C', getCancelOfferInstruction({ financier, lease: leaseC }), financier)
+  expect((await fetchMaybeLease(rpc, leaseC)).exists).toBe(false)
+  console.log('lease C cancelled: account closed, rent back to the financier, VIN free')
 
   console.log('\nSignatures:')
-  for (const [l, s] of sigs) console.log(`${l}\n  ${s}\n  https://explorer.solana.com/tx/${s}?cluster=devnet`)
+  for (const [l, s] of sigs) console.log(`${l}\n  ${s}\n  https://explorer.solana.com/tx/${s}?${explorerCluster}`)
 })

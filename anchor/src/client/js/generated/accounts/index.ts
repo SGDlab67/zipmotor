@@ -6,5 +6,8 @@
  * @see https://github.com/codama-idl/codama
  */
 
+export * from './allowedMint'
+export * from './config'
 export * from './lease'
+export * from './registeredFinancier'
 export * from './riderRecord'

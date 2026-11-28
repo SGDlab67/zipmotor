@@ -56,6 +56,7 @@ export type RiderRecord = {
   onTime: number
   late: number
   defaults: number
+  /** Raw sum across all mints and decimals; weigh per mint via the events, not this. */
   totalPaid: bigint
 }
 
@@ -65,6 +66,7 @@ export type RiderRecordArgs = {
   onTime: number
   late: number
   defaults: number
+  /** Raw sum across all mints and decimals; weigh per mint via the events, not this. */
   totalPaid: number | bigint
 }
 

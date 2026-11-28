@@ -14,28 +14,40 @@ export type Zipmotor = {
   },
   "instructions": [
     {
-      "name": "createLease",
+      "name": "acceptLease",
       "discriminator": [
-        158,
-        42,
-        229,
-        17,
-        202,
-        87,
-        68,
-        148
+        73,
+        241,
+        95,
+        119,
+        218,
+        242,
+        102,
+        155
       ],
       "accounts": [
         {
-          "name": "financier",
+          "name": "rider",
+          "docs": [
+            "The rider named in the offer. Pays rent for their record on first accept."
+          ],
           "writable": true,
-          "signer": true
+          "signer": true,
+          "relations": [
+            "lease"
+          ]
         },
         {
-          "name": "rider"
+          "name": "financier",
+          "relations": [
+            "lease"
+          ]
         },
         {
-          "name": "mint"
+          "name": "mint",
+          "relations": [
+            "lease"
+          ]
         },
         {
           "name": "lease",
@@ -53,8 +65,9 @@ export type Zipmotor = {
                 ]
               },
               {
-                "kind": "arg",
-                "path": "vinHash"
+                "kind": "account",
+                "path": "lease.vinHash",
+                "account": "lease"
               }
             ]
           }
@@ -88,6 +101,322 @@ export type Zipmotor = {
       ],
       "args": [
         {
+          "name": "price",
+          "type": "u64"
+        },
+        {
+          "name": "installment",
+          "type": "u64"
+        },
+        {
+          "name": "periodSecs",
+          "type": "i64"
+        },
+        {
+          "name": "graceSecs",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "allowMint",
+      "discriminator": [
+        240,
+        28,
+        240,
+        70,
+        124,
+        240,
+        245,
+        225
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "allowedMint",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  108,
+                  108,
+                  111,
+                  119,
+                  101,
+                  100,
+                  95,
+                  109,
+                  105,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "cancelOffer",
+      "discriminator": [
+        92,
+        203,
+        223,
+        40,
+        92,
+        89,
+        53,
+        119
+      ],
+      "accounts": [
+        {
+          "name": "financier",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "lease"
+          ]
+        },
+        {
+          "name": "lease",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  101,
+                  97,
+                  115,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lease.vinHash",
+                "account": "lease"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "closeLease",
+      "discriminator": [
+        255,
+        18,
+        132,
+        70,
+        221,
+        92,
+        32,
+        155
+      ],
+      "accounts": [
+        {
+          "name": "financier",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "lease"
+          ]
+        },
+        {
+          "name": "lease",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  101,
+                  97,
+                  115,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lease.vinHash",
+                "account": "lease"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "createLease",
+      "discriminator": [
+        158,
+        42,
+        229,
+        17,
+        202,
+        87,
+        68,
+        148
+      ],
+      "accounts": [
+        {
+          "name": "financier",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "rider"
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "registeredFinancier",
+          "docs": [
+            "Only registered financiers may open offers (bounds VIN squatting and record farming)."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  105,
+                  110,
+                  97,
+                  110,
+                  99,
+                  105,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "financier"
+              }
+            ]
+          }
+        },
+        {
+          "name": "allowedMint",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  108,
+                  108,
+                  111,
+                  119,
+                  101,
+                  100,
+                  95,
+                  109,
+                  105,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "lease",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  101,
+                  97,
+                  115,
+                  101
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "vinHash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
           "name": "vinHash",
           "type": {
             "array": [
@@ -110,6 +439,275 @@ export type Zipmotor = {
         },
         {
           "name": "graceSecs",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "declineOffer",
+      "discriminator": [
+        204,
+        98,
+        121,
+        232,
+        122,
+        145,
+        35,
+        96
+      ],
+      "accounts": [
+        {
+          "name": "rider",
+          "signer": true,
+          "relations": [
+            "lease"
+          ]
+        },
+        {
+          "name": "financier",
+          "writable": true,
+          "relations": [
+            "lease"
+          ]
+        },
+        {
+          "name": "lease",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  101,
+                  97,
+                  115,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lease.vinHash",
+                "account": "lease"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "disallowMint",
+      "discriminator": [
+        75,
+        176,
+        193,
+        187,
+        34,
+        158,
+        118,
+        121
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "allowedMint",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  108,
+                  108,
+                  111,
+                  119,
+                  101,
+                  100,
+                  95,
+                  109,
+                  105,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "expireOffer",
+      "discriminator": [
+        161,
+        133,
+        120,
+        51,
+        0,
+        201,
+        224,
+        248
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "docs": [
+            "Anyone. Gains nothing but the freed VIN; rent goes to the financier who paid it."
+          ],
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "financier",
+          "writable": true,
+          "relations": [
+            "lease"
+          ]
+        },
+        {
+          "name": "lease",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  101,
+                  97,
+                  115,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lease.vinHash",
+                "account": "lease"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "initConfig",
+      "discriminator": [
+        23,
+        235,
+        115,
+        232,
+        168,
+        96,
+        1,
+        231
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "docs": [
+            "Must be the program's upgrade authority; becomes config.admin."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "program",
+          "address": "EhHkkSYS98A8oY1tpFJh3B9g6cG1JbJkD3hLdod7qNxq"
+        },
+        {
+          "name": "programData"
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "minPeriodSecs",
+          "type": "i64"
+        },
+        {
+          "name": "minGraceSecs",
+          "type": "i64"
+        },
+        {
+          "name": "maxInstallments",
+          "type": "u32"
+        },
+        {
+          "name": "offerTtlSecs",
           "type": "i64"
         }
       ]
@@ -265,9 +863,232 @@ export type Zipmotor = {
         }
       ],
       "args": []
+    },
+    {
+      "name": "registerFinancier",
+      "discriminator": [
+        200,
+        47,
+        113,
+        39,
+        235,
+        193,
+        234,
+        194
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "financier"
+        },
+        {
+          "name": "registeredFinancier",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  105,
+                  110,
+                  97,
+                  110,
+                  99,
+                  105,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "financier"
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "revokeFinancier",
+      "discriminator": [
+        223,
+        172,
+        255,
+        88,
+        88,
+        117,
+        168,
+        23
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "financier"
+        },
+        {
+          "name": "registeredFinancier",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  105,
+                  110,
+                  97,
+                  110,
+                  99,
+                  105,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "financier"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "setImmobilized",
+      "discriminator": [
+        82,
+        56,
+        152,
+        125,
+        252,
+        78,
+        166,
+        9
+      ],
+      "accounts": [
+        {
+          "name": "financier",
+          "signer": true,
+          "relations": [
+            "lease"
+          ]
+        },
+        {
+          "name": "lease",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  101,
+                  97,
+                  115,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lease.vinHash",
+                "account": "lease"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "value",
+          "type": "bool"
+        }
+      ]
     }
   ],
   "accounts": [
+    {
+      "name": "allowedMint",
+      "discriminator": [
+        173,
+        229,
+        179,
+        46,
+        121,
+        164,
+        247,
+        6
+      ]
+    },
+    {
+      "name": "config",
+      "discriminator": [
+        155,
+        12,
+        170,
+        224,
+        30,
+        250,
+        204,
+        130
+      ]
+    },
     {
       "name": "lease",
       "discriminator": [
@@ -282,6 +1103,19 @@ export type Zipmotor = {
       ]
     },
     {
+      "name": "registeredFinancier",
+      "discriminator": [
+        211,
+        13,
+        134,
+        11,
+        199,
+        120,
+        115,
+        74
+      ]
+    },
+    {
       "name": "riderRecord",
       "discriminator": [
         19,
@@ -292,6 +1126,138 @@ export type Zipmotor = {
         168,
         115,
         131
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "immobilizedSet",
+      "discriminator": [
+        130,
+        208,
+        196,
+        223,
+        36,
+        80,
+        42,
+        28
+      ]
+    },
+    {
+      "name": "installmentPaid",
+      "discriminator": [
+        247,
+        32,
+        44,
+        43,
+        84,
+        76,
+        215,
+        84
+      ]
+    },
+    {
+      "name": "leaseAccepted",
+      "discriminator": [
+        141,
+        159,
+        108,
+        11,
+        12,
+        69,
+        28,
+        62
+      ]
+    },
+    {
+      "name": "leaseClosed",
+      "discriminator": [
+        75,
+        156,
+        130,
+        204,
+        31,
+        95,
+        218,
+        182
+      ]
+    },
+    {
+      "name": "leaseCompleted",
+      "discriminator": [
+        194,
+        61,
+        116,
+        231,
+        250,
+        125,
+        89,
+        59
+      ]
+    },
+    {
+      "name": "leaseDefaulted",
+      "discriminator": [
+        226,
+        7,
+        17,
+        172,
+        211,
+        133,
+        104,
+        214
+      ]
+    },
+    {
+      "name": "leaseOffered",
+      "discriminator": [
+        194,
+        163,
+        184,
+        225,
+        179,
+        30,
+        10,
+        158
+      ]
+    },
+    {
+      "name": "offerCancelled",
+      "discriminator": [
+        45,
+        42,
+        175,
+        214,
+        51,
+        192,
+        154,
+        9
+      ]
+    },
+    {
+      "name": "offerDeclined",
+      "discriminator": [
+        195,
+        156,
+        18,
+        179,
+        108,
+        88,
+        18,
+        3
+      ]
+    },
+    {
+      "name": "offerExpired",
+      "discriminator": [
+        50,
+        165,
+        49,
+        70,
+        32,
+        186,
+        35,
+        229
       ]
     }
   ],
@@ -315,14 +1281,188 @@ export type Zipmotor = {
       "code": 6003,
       "name": "notActive",
       "msg": "Lease is not active"
+    },
+    {
+      "code": 6004,
+      "name": "notOffered",
+      "msg": "Lease is not an open offer"
+    },
+    {
+      "code": 6005,
+      "name": "termsMismatch",
+      "msg": "Lease terms differ from what the rider accepted"
+    },
+    {
+      "code": 6006,
+      "name": "notLockable",
+      "msg": "Lease can only be immobilized when defaulted or past due and grace"
+    },
+    {
+      "code": 6007,
+      "name": "overflow",
+      "msg": "Arithmetic overflow"
+    },
+    {
+      "code": 6008,
+      "name": "notClosable",
+      "msg": "Lease can only be closed when completed, or defaulted, unlocked and past the cure window"
+    },
+    {
+      "code": 6009,
+      "name": "unsupportedMint",
+      "msg": "Mint has a Token-2022 extension that can block or alter payments"
+    },
+    {
+      "code": 6010,
+      "name": "offerNotExpired",
+      "msg": "Offer has not expired yet"
+    },
+    {
+      "code": 6011,
+      "name": "notUpgradeAuthority",
+      "msg": "Signer is not the program upgrade authority"
     }
   ],
   "types": [
     {
+      "name": "allowedMint",
+      "docs": [
+        "Exists while the admin lets new leases use this mint, at [allowed_mint, mint]."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "config",
+      "docs": [
+        "Program-wide settings, one per program at [config]. Created once by the upgrade authority."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "docs": [
+              "Registers financiers and allowlists mints. Has no power over existing leases."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "minPeriodSecs",
+            "type": "i64"
+          },
+          {
+            "name": "minGraceSecs",
+            "type": "i64"
+          },
+          {
+            "name": "maxInstallments",
+            "docs": [
+              "Upper bound on ceil(price / installment), i.e. payments one lease can record."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "offerTtlSecs",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "immobilizedSet",
+      "docs": [
+        "Signal for an external tracker. Not enforcement: the program cannot stop a bike."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "lease",
+            "type": "pubkey"
+          },
+          {
+            "name": "rider",
+            "type": "pubkey"
+          },
+          {
+            "name": "financier",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "value",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "installmentPaid",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "lease",
+            "type": "pubkey"
+          },
+          {
+            "name": "rider",
+            "type": "pubkey"
+          },
+          {
+            "name": "financier",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "onTime",
+            "type": "bool"
+          },
+          {
+            "name": "paid",
+            "type": "u64"
+          },
+          {
+            "name": "nextDueTs",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
       "name": "lease",
       "docs": [
         "One lease per bike. The PDA is seeded by the VIN hash, so a second",
-        "financier cannot open a lease on the same bike: `init` fails."
+        "financier cannot open a lease on the same bike: `init` fails.",
+        "",
+        "Layout change: `immobilized` then `offered_at` were appended (8 + 187 bytes, was 8 + 178).",
+        "Lease accounts written by the earlier program no longer deserialize."
       ],
       "type": {
         "kind": "struct",
@@ -370,6 +1510,9 @@ export type Zipmotor = {
           },
           {
             "name": "nextDueTs",
+            "docs": [
+              "0 while Offered; set on accept."
+            ],
             "type": "i64"
           },
           {
@@ -383,12 +1526,203 @@ export type Zipmotor = {
           {
             "name": "bump",
             "type": "u8"
+          },
+          {
+            "name": "immobilized",
+            "docs": [
+              "Lock signal for an off-chain tracker on the bike. The program only records the",
+              "financier's request; it enforces nothing on the vehicle."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "offeredAt",
+            "docs": [
+              "When create_lease ran; expire_offer may close an Offered lease after config.offer_ttl_secs."
+            ],
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "leaseAccepted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "lease",
+            "type": "pubkey"
+          },
+          {
+            "name": "rider",
+            "type": "pubkey"
+          },
+          {
+            "name": "financier",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "nextDueTs",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "leaseClosed",
+      "docs": [
+        "`status` is the status at close: Completed, or Defaulted for an abandoned lease."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "lease",
+            "type": "pubkey"
+          },
+          {
+            "name": "rider",
+            "type": "pubkey"
+          },
+          {
+            "name": "financier",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "leaseStatus"
+              }
+            }
+          },
+          {
+            "name": "paid",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "leaseCompleted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "lease",
+            "type": "pubkey"
+          },
+          {
+            "name": "rider",
+            "type": "pubkey"
+          },
+          {
+            "name": "financier",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "paid",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "leaseDefaulted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "lease",
+            "type": "pubkey"
+          },
+          {
+            "name": "rider",
+            "type": "pubkey"
+          },
+          {
+            "name": "financier",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "nextDueTs",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "leaseOffered",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "lease",
+            "type": "pubkey"
+          },
+          {
+            "name": "vinHash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "financier",
+            "type": "pubkey"
+          },
+          {
+            "name": "rider",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "price",
+            "type": "u64"
+          },
+          {
+            "name": "installment",
+            "type": "u64"
+          },
+          {
+            "name": "periodSecs",
+            "type": "i64"
+          },
+          {
+            "name": "graceSecs",
+            "type": "i64"
           }
         ]
       }
     },
     {
       "name": "leaseStatus",
+      "docs": [
+        "Borsh stores this as a one-byte index, so variants are append-only:",
+        "Active = 0, Defaulted = 1, Completed = 2, Offered = 3."
+      ],
       "type": {
         "kind": "enum",
         "variants": [
@@ -400,6 +1734,104 @@ export type Zipmotor = {
           },
           {
             "name": "completed"
+          },
+          {
+            "name": "offered"
+          }
+        ]
+      }
+    },
+    {
+      "name": "offerCancelled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "lease",
+            "type": "pubkey"
+          },
+          {
+            "name": "rider",
+            "type": "pubkey"
+          },
+          {
+            "name": "financier",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "offerDeclined",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "lease",
+            "type": "pubkey"
+          },
+          {
+            "name": "rider",
+            "type": "pubkey"
+          },
+          {
+            "name": "financier",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "offerExpired",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "lease",
+            "type": "pubkey"
+          },
+          {
+            "name": "rider",
+            "type": "pubkey"
+          },
+          {
+            "name": "financier",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "caller",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "registeredFinancier",
+      "docs": [
+        "Exists while the admin lets this key open new leases, at [financier, key]."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "financier",
+            "type": "pubkey"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
           }
         ]
       }
@@ -407,7 +1839,8 @@ export type Zipmotor = {
     {
       "name": "riderRecord",
       "docs": [
-        "Portable repayment history, readable by any financier."
+        "Portable repayment history, readable by any financier. Only the rider creates it",
+        "(in `accept_lease`), so nobody can attach a history to an address that never signed."
       ],
       "type": {
         "kind": "struct",
@@ -434,6 +1867,9 @@ export type Zipmotor = {
           },
           {
             "name": "totalPaid",
+            "docs": [
+              "Raw sum across all mints and decimals; weigh per mint via the events, not this."
+            ],
             "type": "u64"
           }
         ]
@@ -442,9 +1878,33 @@ export type Zipmotor = {
   ],
   "constants": [
     {
+      "name": "allowedMintSeed",
+      "type": "bytes",
+      "value": "[97, 108, 108, 111, 119, 101, 100, 95, 109, 105, 110, 116]"
+    },
+    {
+      "name": "configSeed",
+      "type": "bytes",
+      "value": "[99, 111, 110, 102, 105, 103]"
+    },
+    {
+      "name": "financierSeed",
+      "type": "bytes",
+      "value": "[102, 105, 110, 97, 110, 99, 105, 101, 114]"
+    },
+    {
       "name": "leaseSeed",
       "type": "bytes",
       "value": "[108, 101, 97, 115, 101]"
+    },
+    {
+      "name": "maxTermSecs",
+      "docs": [
+        "Upper bound for period_secs and grace_secs (10 years). Keeps due-date arithmetic",
+        "far from i64 overflow for any realistic number of payments."
+      ],
+      "type": "i64",
+      "value": "316224000"
     },
     {
       "name": "riderSeed",

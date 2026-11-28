@@ -15,10 +15,15 @@ import {
   type FixedSizeEncoder,
 } from '@solana/kit'
 
+/**
+ * Borsh stores this as a one-byte index, so variants are append-only:
+ * Active = 0, Defaulted = 1, Completed = 2, Offered = 3.
+ */
 export enum LeaseStatus {
   Active,
   Defaulted,
   Completed,
+  Offered,
 }
 
 export type LeaseStatusArgs = LeaseStatus

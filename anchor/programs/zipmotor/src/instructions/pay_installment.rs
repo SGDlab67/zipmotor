@@ -3,8 +3,9 @@ use anchor_spl::token_interface::{transfer_checked, Mint, TokenAccount, TokenInt
 
 use crate::{
     constants::*,
-    error::ErrorCode,
-    state::{is_on_time, Lease, LeaseStatus, RiderRecord},
+    events::{InstallmentPaid, LeaseCompleted},
+    state::{Lease, LeaseStatus, RiderRecord},
+    transitions,
 };
 
 #[derive(Accounts)]
@@ -34,9 +35,7 @@ pub struct PayInstallment<'info> {
 
 pub fn handle_pay_installment(ctx: Context<PayInstallment>) -> Result<()> {
     let lease = &mut ctx.accounts.lease;
-    require!(lease.status != LeaseStatus::Completed, ErrorCode::AlreadyCompleted);
-
-    let amount = lease.installment.min(lease.price - lease.paid);
+    let p = transitions::apply_payment(lease, &mut ctx.accounts.rider_record, Clock::get()?.unix_timestamp)?;
     transfer_checked(
         CpiContext::new(
             ctx.accounts.token_program.key(),
@@ -47,29 +46,22 @@ pub fn handle_pay_installment(ctx: Context<PayInstallment>) -> Result<()> {
                 authority: ctx.accounts.payer.to_account_info(),
             },
         ),
-        amount,
+        p.amount,
         ctx.accounts.mint.decimals,
     )?;
 
-    let now = Clock::get()?.unix_timestamp;
-    let on_time = lease.status == LeaseStatus::Active && is_on_time(now, lease.next_due_ts, lease.grace_secs);
-    let record = &mut ctx.accounts.rider_record;
-    if on_time {
-        record.on_time += 1;
-    } else {
-        record.late += 1;
+    emit!(InstallmentPaid {
+        lease: lease.key(),
+        rider: lease.rider,
+        financier: lease.financier,
+        mint: lease.mint,
+        amount: p.amount,
+        on_time: p.on_time,
+        paid: lease.paid,
+        next_due_ts: lease.next_due_ts,
+    });
+    if lease.status == LeaseStatus::Completed {
+        emit!(LeaseCompleted { lease: lease.key(), rider: lease.rider, financier: lease.financier, mint: lease.mint, paid: lease.paid });
     }
-    record.total_paid += amount;
-
-    lease.paid += amount;
-    // A late payment re-anchors the schedule to now. Advancing by one period only would leave a
-    // rider who was several periods behind still past due, and mark_default could count it again.
-    lease.next_due_ts = if on_time { lease.next_due_ts + lease.period_secs } else { now + lease.period_secs };
-    lease.status = if lease.paid >= lease.price {
-        record.leases_completed += 1;
-        LeaseStatus::Completed
-    } else {
-        LeaseStatus::Active
-    };
     Ok(())
 }

@@ -10,4 +10,20 @@ pub enum ErrorCode {
     NotPastDue,
     #[msg("Lease is not active")]
     NotActive,
+    #[msg("Lease is not an open offer")]
+    NotOffered,
+    #[msg("Lease terms differ from what the rider accepted")]
+    TermsMismatch,
+    #[msg("Lease can only be immobilized when defaulted or past due and grace")]
+    NotLockable,
+    #[msg("Arithmetic overflow")]
+    Overflow,
+    #[msg("Lease can only be closed when completed, or defaulted, unlocked and past the cure window")]
+    NotClosable,
+    #[msg("Mint has a Token-2022 extension that can block or alter payments")]
+    UnsupportedMint,
+    #[msg("Offer has not expired yet")]
+    OfferNotExpired,
+    #[msg("Signer is not the program upgrade authority")]
+    NotUpgradeAuthority,
 }

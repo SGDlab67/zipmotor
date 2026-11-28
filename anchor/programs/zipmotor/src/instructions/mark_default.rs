@@ -2,8 +2,9 @@ use anchor_lang::prelude::*;
 
 use crate::{
     constants::*,
-    error::ErrorCode,
-    state::{Lease, LeaseStatus, RiderRecord},
+    events::LeaseDefaulted,
+    state::{Lease, RiderRecord},
+    transitions,
 };
 
 #[derive(Accounts)]
@@ -26,11 +27,13 @@ pub struct MarkDefault<'info> {
 
 pub fn handle_mark_default(ctx: Context<MarkDefault>) -> Result<()> {
     let lease = &mut ctx.accounts.lease;
-    require!(lease.status == LeaseStatus::Active, ErrorCode::NotActive);
-    let now = Clock::get()?.unix_timestamp;
-    require!(now > lease.next_due_ts.saturating_add(lease.grace_secs), ErrorCode::NotPastDue);
-
-    lease.status = LeaseStatus::Defaulted;
-    ctx.accounts.rider_record.defaults += 1;
+    transitions::apply_default(lease, &mut ctx.accounts.rider_record, Clock::get()?.unix_timestamp)?;
+    emit!(LeaseDefaulted {
+        lease: lease.key(),
+        rider: lease.rider,
+        financier: lease.financier,
+        mint: lease.mint,
+        next_due_ts: lease.next_due_ts,
+    });
     Ok(())
 }
